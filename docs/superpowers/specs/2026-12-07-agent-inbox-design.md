@@ -141,6 +141,13 @@ The reporter captures the pending question: on a permission prompt, the tool nam
 - **Board (full):** the same rows in three columns (Needs you widest), each column headed like its tab; rows grouped by project (or theme) under dim labels, no collapsible lanes.
 - **Widget:** unchanged, `2 need you, 2 working`.
 
+**Theme controls (approved 2026-12-09, Task 11, tabs style).**
+- **Row hover:** beside Snooze, a `Theme` Select (`Theme: <name>`) listing existing themes plus `New theme…`; picking `New theme…` swaps in an Input (placeholder `Theme name`, Enter saves). A hand-set theme is an override and always wins.
+- **Settings row:** `Group by` gains `Theme`; `Re-theme all` (a dim plain Button, shown only when grouping is Theme) re-classifies every session that has no override.
+- **Theme group label (grouping Theme):** the theme name, then its deadline tag (red `due in N days` / `due today` / `overdue` when within 3 days, else dim `due Mon D`). Hovering the label reveals `Set deadline` (or `Clear deadline` when one is set). `Set deadline` swaps in an Input with `Save` and `Cancel`; it accepts `Dec 20`, `20 Dec` and `2026-12-20` (next occurrence for month-day forms); anything else shows `Use a date like Dec 20.` A hand-set deadline wins over an extracted one.
+- **Unsorted sessions:** group under `Not sorted yet` until the classifier answers; on a classifier failure the theme falls back to the project label.
+- **Board (full):** same group labels and deadline tags in each column when grouping is Theme.
+
 ### Actions
 
 - **Open:** jump to the session. The desktop app draws only `https:` links in mod panes, so Open is a `Button` that runs `open claude://claude.ai/epitaxy/<local_id>` through `$.process.run` (macOS; verified 2026-12-08 to switch the app's main window). The `local_` id comes from source 3. Sessions without one (terminal, background, or source 3 unavailable): copy `claude --resume <cli id>` and toast `Copied resume command`.
