@@ -10,7 +10,11 @@ export type AppSession = {
   lastTurnEdgeAt?: number
   isArchived: boolean
   needsAction: boolean
+  /** The app's one-line wrap-up of the last turn (`turnWrapUp.description`), ≤ 200 chars. */
+  summary?: string
 }
+
+const SUMMARY_MAX = 200
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000
 
@@ -35,6 +39,8 @@ export function parseAppSession(json: unknown): AppSession | null {
   const needsAction = (typeof action === 'string' && action !== '')
     || (o.interruptedAwaitingPerson !== null && o.interruptedAwaitingPerson !== undefined)
   const edge = toMs(o.lastTurnEdgeAt)
+  const wrap = o.turnWrapUp && typeof o.turnWrapUp === 'object' ? (o.turnWrapUp as Record<string, unknown>).description : undefined
+  const wrapUp = typeof wrap === 'string' ? [...wrap.trim()].slice(0, SUMMARY_MAX).join('') : ''
   return {
     localId: o.sessionId,
     cliSessionId: o.cliSessionId,
@@ -44,6 +50,7 @@ export function parseAppSession(json: unknown): AppSession | null {
     ...(edge !== undefined ? { lastTurnEdgeAt: edge } : {}),
     isArchived: o.isArchived === true,
     needsAction,
+    ...(wrapUp !== '' ? { summary: wrapUp } : {}),
   }
 }
 
@@ -59,6 +66,7 @@ export function mergeAppSessions(board: BoardSession[], app: AppSession[], now: 
       localId: a.localId,
       ...(a.title !== '' ? { name: a.title } : {}),
       ...(s.surface === null ? { surface: 'desktop' as const } : {}),
+      ...(a.summary !== undefined ? { summary: a.summary } : {}),
     }
   })
   for (const a of app) {
@@ -74,6 +82,7 @@ export function mergeAppSessions(board: BoardSession[], app: AppSession[], now: 
       column: a.needsAction ? 'needs' : 'done',
       isUnknown: false,
       since: a.lastTurnEdgeAt ?? a.lastActivityAt,
+      ...(a.summary !== undefined ? { summary: a.summary } : {}),
     })
   }
   return out

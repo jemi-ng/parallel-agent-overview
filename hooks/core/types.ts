@@ -39,6 +39,8 @@ export type BoardSession = {
   waitingDetail?: string
   since: number
   firstPrompt?: string
+  /** The desktop app's one-line wrap-up of what finished, when a desktop record has one. */
+  summary?: string
 }
 
 /** What the leader publishes in `$.store` for every board pane and badge. */

@@ -9,4 +9,5 @@ export const appSession = {
   title: 'Beta refactor plan',
   postTurnSummary: { status_category: 'needs_input', needs_action: 'Pick a migration order' },
   interruptedAwaitingPerson: null,
+  turnWrapUp: { description: 'Drafted a migration plan and listed the open questions.' },
 }

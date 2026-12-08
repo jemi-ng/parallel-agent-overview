@@ -12,8 +12,19 @@ test('parses the scrubbed fixture', () => {
   expect(parseAppSession(appSession)).toEqual({
     localId: 'local_4b1e7c92-3a58-4d06-9f1b-62c8e05a7d13', cliSessionId: CLI, title: 'Beta refactor plan',
     cwd: '/Users/me/code/beta', lastActivityAt: 1_790_000_000_000, lastTurnEdgeAt: 1_789_999_000_000,
-    isArchived: false, needsAction: true,
+    isArchived: false, needsAction: true, summary: 'Drafted a migration plan and listed the open questions.',
   })
+})
+
+test('the wrap-up line is trimmed, capped at 200 chars and dropped unless a non-empty string', () => {
+  const wrap = (description: unknown) => parseAppSession({ ...appSession, turnWrapUp: { description } })?.summary
+  expect(wrap('  Shipped the fix.  ')).toBe('Shipped the fix.')
+  expect(wrap('x'.repeat(250))?.length).toBe(200)
+  expect(wrap('   ')).toBeUndefined()
+  expect(wrap(42)).toBeUndefined()
+  expect(parseAppSession({ ...appSession, turnWrapUp: 'text' })?.summary).toBeUndefined()
+  expect(parseAppSession({ ...appSession, turnWrapUp: undefined })?.summary).toBeUndefined()
+  expect(parseAppSession({ ...appSession, turnWrapUp: undefined })).not.toHaveProperty('summary')
 })
 
 test('wrong shapes parse to null', () => {
@@ -58,6 +69,15 @@ test('not-running recent sessions are added as done or needs', () => {
   ], NOW)
   expect(out.map(s => [s.id, s.column, s.since])).toEqual([['a', 'done', NOW - 5], ['b', 'needs', NOW - DAY]])
   expect(out[0]).toMatchObject({ kind: 'interactive', surface: 'desktop', isUnknown: false, localId: 'local_a', name: 'Beta refactor plan' })
+})
+
+test('the wrap-up line carries onto running and app-only rows', () => {
+  const [running] = mergeAppSessions([board()], [app({ summary: 'Wrote the plan.' })], NOW)
+  expect(running?.summary).toBe('Wrote the plan.')
+  const [only] = mergeAppSessions([], [app({ summary: 'Finished the docs.' })], NOW)
+  expect(only?.summary).toBe('Finished the docs.')
+  const [none] = mergeAppSessions([board()], [app()], NOW)
+  expect(none).not.toHaveProperty('summary')
 })
 
 test('archived or over-7-day-old sessions are omitted', () => {
