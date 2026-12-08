@@ -1,8 +1,9 @@
 import type { On } from 'claude-code'
 import { openTarget } from './core/open'
+import { SNOOZE_2_H, SNOOZE_30_MIN, applyPrefs, needsCount, type Prefs } from './core/prefs'
 import type { BoardSession, Snapshot } from './core/types'
-import { PANES_PREFIX, readDues, readSnapshot } from './store'
-import type { ViewCtx } from './views/row'
+import { PANES_PREFIX, readDues, readPrefs, readSnapshot, updatePrefs } from './store'
+import type { SnoozeFor, ViewCtx } from './views/row'
 import { inboxView } from './views/inbox'
 import { boardView } from './views/board'
 import { widgetView } from './views/widget'
@@ -14,6 +15,7 @@ const HEARTBEAT_MS = 5_000
 
 type PaneState = {
   isDoneOpen: boolean
+  isSnoozedOpen: boolean
   toggled: Set<string>
   /** Whether this session wrote a heartbeat it has not removed yet. */
   isBeating: boolean
@@ -31,10 +33,12 @@ async function openPane($: any, isFull: boolean): Promise<void> {
 async function refresh($: any, st: PaneState): Promise<void> {
   try {
     const snap = await readSnapshot($)
-    const seen = snap ? JSON.stringify([snap.at, snap.error ?? '', snap.sessions.length]) : 'none'
+    const prefs = await readPrefs($)
+    const n = snap ? needsCount(snap.sessions, prefs, Number(await $.clock.now())) : 0
+    // Prefs too: another pane's snooze or toggle redraws this one.
+    const seen = snap ? JSON.stringify([snap.at, snap.error ?? '', snap.sessions.length, n, prefs]) : 'none'
     if (seen === st.seen) return
     st.seen = seen
-    const n = snap ? snap.sessions.filter(s => s.column === 'needs').length : 0
     $.ui.status(n > 0 ? `${n} need you` : undefined)
     $.ui.invalidate('ui.render')
   } catch { /* the next tick retries */ }
@@ -59,6 +63,45 @@ function toggleDone($: any, st: PaneState): void {
   st.isDoneOpen = !st.isDoneOpen
   $.ui.invalidate('ui.render')
 }
+
+function toggleSnoozed($: any, st: PaneState): void {
+  st.isSnoozedOpen = !st.isSnoozedOpen
+  $.ui.invalidate('ui.render')
+}
+
+/** Change the shared prefs, then redraw and re-badge here; other panes follow on their next refresh. */
+async function changePrefs($: any, st: PaneState, change: (p: Prefs, now: number) => Prefs): Promise<void> {
+  try {
+    const now = Number(await $.clock.now())
+    await updatePrefs($, now, p => change(p, now))
+  } catch { /* nothing written; the button stays as it was */ }
+  st.seen = null
+  await refresh($, st)
+  $.ui.invalidate('ui.render')
+}
+
+const snoozeTo = (s: BoardSession, until: SnoozeFor) => (p: Prefs, now: number): Prefs => ({
+  ...p,
+  snoozed: { ...p.snoozed, [s.id]: {
+    until: until === 'change' ? 'change' : now + (until === '30m' ? SNOOZE_30_MIN : SNOOZE_2_H),
+    column: s.column,
+  } },
+})
+
+const unsnooze = (s: BoardSession) => (p: Prefs): Prefs => {
+  const snoozed = { ...p.snoozed }
+  delete snoozed[s.id]
+  return { ...p, snoozed }
+}
+
+/** Hide every Done row shown now until it finishes again. */
+const clearDone = (done: BoardSession[]) => (p: Prefs, now: number): Prefs => ({
+  ...p,
+  clearedDone: { ...p.clearedDone, ...Object.fromEntries(done.map(s => [s.id, now])) },
+})
+
+const toggleNotify = (p: Prefs): Prefs => ({ ...p, notify: !p.notify })
+const toggleGrouping = (p: Prefs): Prefs => ({ ...p, grouping: p.grouping === 'project' ? 'status' : 'project' })
 
 function toggleGroup($: any, st: PaneState, key: string): void {
   if (st.toggled.has(key)) st.toggled.delete(key)
@@ -89,28 +132,41 @@ async function openSession($: any, s: BoardSession): Promise<void> {
 async function draw($: any, e: any, st: PaneState) {
   const snapshot = (await readSnapshot($)) ?? EMPTY
   const dues = await readDues($)
+  const prefs = await readPrefs($)
+  const now = Number(await $.clock.now())
+  const { visible, snoozed } = applyPrefs(snapshot.sessions, prefs, now)
   const c: ViewCtx = {
     E: $.ui.resolve(e),
     surface: e.surface,
-    now: Number(await $.clock.now()),
+    now,
     cols: Math.max(24, Number(e.props?.bodyColumns ?? 40)),
-    snapshot,
+    snapshot: { ...snapshot, sessions: visible },
+    snoozed,
+    isEmpty: snapshot.sessions.length === 0,
+    prefs,
     dueOf: s => dues[s.id],
     onOpen: s => { void openSession($, s) },
+    onSnooze: (s, until) => changePrefs($, st, snoozeTo(s, until)),
+    onUnsnooze: s => changePrefs($, st, unsnooze(s)),
   }
   const placement = e.props?.placement
   if (placement === 'widget') return widgetView(c)
   if (placement === 'full') return boardView(c, { toggled: st.toggled, onToggleGroup: key => toggleGroup($, st, key) })
   return inboxView(c, {
     isDoneOpen: st.isDoneOpen,
+    isSnoozedOpen: st.isSnoozedOpen,
     onToggleDone: () => toggleDone($, st),
+    onToggleSnoozed: () => toggleSnoozed($, st),
     onOpenBoard: () => { void openPane($, true) },
+    onToggleNotify: () => changePrefs($, st, toggleNotify),
+    onToggleGrouping: () => changePrefs($, st, toggleGrouping),
+    onClearDone: () => changePrefs($, st, clearDone(visible.filter(s => s.column === 'done'))),
   })
 }
 
 /** `/inbox`, `/inbox board`, the pane in its three seats, the badge and the pane heartbeat. */
 export function registerPane(on: On): void {
-  const st: PaneState = { isDoneOpen: false, toggled: new Set(), isBeating: false, seen: null }
+  const st: PaneState = { isDoneOpen: false, isSnoozedOpen: false, toggled: new Set(), isBeating: false, seen: null }
   let started = false
 
   // The reporter owns the bare `session.start` hook and the poller `{ cwd: /^/ }`.

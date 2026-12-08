@@ -6,6 +6,8 @@ const UNKNOWN_COPY = 'Status unknown: this session started before Agent Inbox wa
 const SURFACES = ['desktop', 'terminal'] as const
 
 const mem = new Map<string, unknown>()
+/** Versions of keys written through the store; a key seeded straight into `mem` stands at 1. */
+const vers = new Map<string, number>()
 const statuses: (string | undefined)[] = []
 const opens: any[] = []
 let runner: (argv: readonly string[]) => { exitCode: number; stdout: string; stderr: string } =
@@ -19,10 +21,19 @@ function boot(on: any, seed: Snapshot | null = snapshot) {
   mem.clear(); statuses.length = 0; opens.length = 0; panes = []
   mem.set('lease', { owner: 'someone-else', until: NOW + 10_000_000 })
   if (seed) mem.set('snapshot', JSON.parse(JSON.stringify(seed)))
+  vers.clear()
+  const version = (k: string) => vers.get(k) ?? (mem.has(k) ? 1 : 0)
   on('store.get', (_$: any, e: any) =>
-    e.isVersioned ? { value: { value: mem.get(e.key), version: 1 } } : { value: mem.get(e.key) })
-  on('store.set', (_$: any, e: any) => { mem.set(e.key, JSON.parse(JSON.stringify(e.value))); return { value: undefined } })
-  on('store.delete', (_$: any, e: any) => { mem.delete(e.key); return { value: undefined } })
+    e.isVersioned ? { value: mem.get(e.key), version: version(e.key) } : { value: mem.get(e.key) })
+  on('store.set', (_$: any, e: any) => {
+    if (e.ifVersion !== undefined && version(e.key) !== e.ifVersion) {
+      return { value: { isSet: false, version: version(e.key) } }
+    }
+    vers.set(e.key, version(e.key) + 1)
+    mem.set(e.key, JSON.parse(JSON.stringify(e.value)))
+    return { value: e.ifVersion !== undefined ? { isSet: true, version: vers.get(e.key) } : undefined }
+  })
+  on('store.delete', (_$: any, e: any) => { mem.delete(e.key); vers.delete(e.key); return { value: undefined } })
   on('store.keys', () => ({ value: [...mem.keys()] }))
   on('session.id', () => ({ value: 'me' }))
   on('session.start', (_$: any, e: any) => ({ cwd: e.cwd }))
@@ -236,5 +247,174 @@ test('open exiting non-zero falls back to copying', async ($, on) => {
   expect(ran).toEqual([['open', OPEN_URL]])
   expect(copied).toEqual(['claude --resume docs'])
   expect(toasts).toEqual(['Copied resume command'])
+  await ui.unmount()
+})
+
+// ---- Task 10: snooze, clear done, notifications, grouping, where it runs ----
+
+const MIN = 60_000
+const prefsIn = () => mem.get('prefs') as any
+
+test('snooze buttons sit on Needs you rows only; always shown on the terminal', async ($, on) => {
+  boot(on)
+  const ui: any = await $.ui.mount(pane('terminal', 'dock'))
+  for (const label of ['Snooze 30 min', 'Snooze 2 h', 'Snooze until it changes']) {
+    expect((await ui.findAll({ type: 'Button', text: label })).length).toBe(2)
+  }
+  expect(await ui.find({ key: 'snooze-30-push-fix' })).toBeDefined()
+  expect(await ui.find({ key: 'snooze-30-docs' })).toBeUndefined()
+  await ui.unmount()
+})
+
+/** The Box drawn directly around the Button keyed `key`. */
+function holderOf(tree: any, key: string): any {
+  for (const child of tree?.children ?? []) {
+    if (child?.props?.key === key) return tree
+    const found = holderOf(child, key)
+    if (found) return found
+  }
+  return undefined
+}
+
+test('in the desktop app snooze buttons are hidden until the row is hovered', async ($, on) => {
+  boot(on)
+  const ui: any = await $.ui.mount(pane('desktop', 'dock'))
+  const box = holderOf(await ui.drawn(), 'snooze-30-push-fix')
+  expect(box.props.display).toBe('none')
+  expect(box.hover).toEqual({ display: 'flex' })
+  await ui.unmount()
+  // The terminal has no pointer: drawn plainly.
+  const term: any = await $.ui.mount(pane('terminal', 'dock'))
+  const plain = holderOf(await term.drawn(), 'snooze-30-push-fix')
+  expect(plain.props.display).not.toBe('none')
+  expect(plain.hover).toBeUndefined()
+  await term.unmount()
+})
+
+test('snoozing moves a row out of Needs you into a collapsed Snoozed list, and Unsnooze brings it back', async ($, on) => {
+  boot(on)
+  const ui: any = await $.ui.mount(pane('terminal', 'dock'))
+  expect(await ui.find({ type: 'Button', text: /^Snoozed/ })).toBeUndefined()
+  await ui.press({ key: 'snooze-30-push-fix' })
+  expect(prefsIn().snoozed).toEqual({ 'push-fix': { until: NOW + 30 * MIN, column: 'needs' } })
+  expect(await ui.find({ text: 'Needs you (1)' })).toBeDefined()
+  expect(await ui.find({ type: 'Button', text: 'Snoozed (1)' })).toBeDefined()
+  expect(await ui.find({ text: /Fix the push hook/ })).toBeUndefined()
+  await ui.press({ key: 'toggle-snoozed' })
+  expect(await ui.find({ text: /Fix the push hook/ })).toBeDefined()
+  expect(await ui.find({ type: 'Button', text: 'Unsnooze' })).toBeDefined()
+  // A snoozed row offers no snooze of its own.
+  expect(await ui.find({ key: 'snooze-30-push-fix' })).toBeUndefined()
+  await ui.press({ key: 'unsnooze-push-fix' })
+  expect(prefsIn().snoozed).toEqual({})
+  expect(await ui.find({ text: 'Needs you (2)' })).toBeDefined()
+  expect(await ui.find({ type: 'Button', text: /^Snoozed/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('Snooze 2 h and Snooze until it changes store their ends', async ($, on) => {
+  boot(on)
+  const ui: any = await $.ui.mount(pane('terminal', 'dock'))
+  await ui.press({ key: 'snooze-2h-push-fix' })
+  await ui.press({ key: 'snooze-change-db-pick' })
+  expect(prefsIn().snoozed).toEqual({
+    'push-fix': { until: NOW + 120 * MIN, column: 'needs' },
+    'db-pick': { until: 'change', column: 'needs' },
+  })
+  expect(await ui.find({ text: 'Needs you (0)' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('the board and widget leave snoozed sessions out', async ($, on) => {
+  boot(on)
+  mem.set('prefs', { snoozed: { 'push-fix': { until: 'change', column: 'needs' } } })
+  const full: any = await $.ui.mount(pane('terminal', 'full', 120))
+  expect(await full.find({ text: /Fix the push hook/ })).toBeUndefined()
+  expect(await full.find({ type: 'Text', text: 'Needs you (1)' })).toBeDefined()
+  await full.unmount()
+  const widget: any = await $.ui.mount(pane('terminal', 'widget'))
+  expect((await widget.find({ type: 'Text', text: /need you/ }))?.text).toBe('1 need you, 2 working')
+  await widget.unmount()
+})
+
+test('Clear done hides the Done rows and shows only while something is done', async ($, on) => {
+  boot(on)
+  const ui: any = await $.ui.mount(pane('terminal', 'dock'))
+  expect(await ui.find({ type: 'Button', text: 'Clear done' })).toBeDefined()
+  await ui.press({ key: 'clear-done' })
+  expect(Object.keys(prefsIn().clearedDone).sort()).toEqual(['done-1', 'done-2', 'done-3', 'done-4', 'mystery'])
+  expect(prefsIn().clearedDone['done-2']).toBe(NOW)
+  expect(await ui.find({ text: 'Done (0)' })).toBeDefined()
+  expect(await ui.find({ type: 'Button', text: 'Clear done' })).toBeUndefined()
+  await ui.press({ key: 'toggle-done' })
+  expect(await ui.find({ text: /Lint pass/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('a cleared Done row comes back once it finishes again', async ($, on) => {
+  boot(on, { ...snapshot, sessions: snapshot.sessions.map(s => s.id === 'done-2' ? { ...s, since: NOW + 1 } : s) })
+  mem.set('prefs', { clearedDone: { 'done-1': NOW, 'done-2': NOW } })
+  const ui: any = await $.ui.mount(pane('terminal', 'dock'))
+  expect(await ui.find({ text: 'Done (4)' })).toBeDefined()
+  await ui.press({ key: 'toggle-done' })
+  expect(await ui.find({ text: /Lint pass/ })).toBeDefined()
+  expect(await ui.find({ text: /Old refactor/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('Notifications on/off toggles prefs.notify and its label', async ($, on) => {
+  boot(on)
+  const ui: any = await $.ui.mount(pane('desktop', 'dock'))
+  expect(await ui.find({ type: 'Button', text: 'Notifications on' })).toBeDefined()
+  await ui.press({ key: 'toggle-notify' })
+  expect(prefsIn().notify).toBe(false)
+  expect(await ui.find({ type: 'Button', text: 'Notifications off' })).toBeDefined()
+  await ui.press({ key: 'toggle-notify' })
+  expect(prefsIn().notify).toBe(true)
+  await ui.unmount()
+})
+
+test('Group by project groups each section by project and persists across a remount', async ($, on) => {
+  boot(on)
+  const ui: any = await $.ui.mount(pane('terminal', 'dock'))
+  expect(await ui.find({ type: 'Button', text: 'Group by project' })).toBeDefined()
+  await ui.press({ key: 'toggle-grouping' })
+  expect(prefsIn().grouping).toBe('project')
+  await ui.unmount()
+  const again: any = await $.ui.mount(pane('terminal', 'dock'))
+  expect(await again.find({ type: 'Button', text: 'Group by status' })).toBeDefined()
+  // Needs you and Working each hold one alpha and one beta session: a label per group per section, ties by name.
+  const labels = (await again.findAll({ type: 'Text', text: /^(alpha|beta|gamma)$/ })).map((x: any) => x.text)
+  expect(labels).toEqual(['alpha', 'beta', 'alpha', 'beta'])
+  await again.press({ key: 'toggle-grouping' })
+  expect(prefsIn().grouping).toBe('status')
+  expect(await again.find({ type: 'Button', text: 'Group by project' })).toBeDefined()
+  await again.unmount()
+})
+
+test('line 2 says where the session runs; nothing when unknown', async ($, on) => {
+  boot(on, { ...snapshot, sessions: snapshot.sessions.map(s =>
+    s.id === 'docs' ? { ...s, surface: 'vscode' } : s.id === 'tests' ? { ...s, surface: null } : s) })
+  const ui: any = await $.ui.mount(pane('terminal', 'dock'))
+  expect((await ui.findAll({ type: 'Text', text: 'desktop' })).length).toBe(2)
+  expect((await ui.findAll({ type: 'Text', text: 'VS Code' })).length).toBe(1)
+  expect(await ui.find({ type: 'Text', text: /·/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('the badge leaves snoozed sessions out', async ($, on) => {
+  const clock = boot(on)
+  mem.set('prefs', { snoozed: { 'push-fix': { until: NOW + 60 * MIN, column: 'needs' } } })
+  await $.session.start({ cwd: '/Users/me/code/x', surface: 'terminal', isInteractive: true })
+  await clock.advance(3_000)
+  expect(statuses.at(-1)).toBe('1 need you')
+})
+
+test('a prefs write prunes entries of sessions gone from the snapshot', async ($, on) => {
+  boot(on)
+  mem.set('prefs', { snoozed: { gone: { until: 'change', column: 'needs' } }, clearedDone: { gone: 1, 'done-1': NOW } })
+  const ui: any = await $.ui.mount(pane('terminal', 'dock'))
+  await ui.press({ key: 'toggle-notify' })
+  expect(prefsIn()).toEqual({ notify: false, grouping: 'status', snoozed: {}, clearedDone: { 'done-1': NOW } })
   await ui.unmount()
 })

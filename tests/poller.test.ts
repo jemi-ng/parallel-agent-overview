@@ -208,3 +208,24 @@ test('a failed claude agents call keeps its previous sessions even when the app 
   expect(snap.sessions).toEqual(first.sessions)
   expect(snap.error).toBe("Couldn't refresh sessions. Retrying.")
 })
+
+test('the leader does not toast a snoozed session entering Needs you', async ($, on) => {
+  const clock = boot(on, 10_000)
+  mem.set('prefs', { version: 1, value: { snoozed: {
+    'c5e20b94-6a13-4d7f-b8e0-93a2f1d46c57': { until: 10_000_000, column: 'needs' } } } })
+  await $.session.start({ cwd: '/Users/me/code/x', surface: 'terminal', isInteractive: true })
+  await clock.advance(15_000)
+  await waitingSession(on)
+  await clock.advance(15_000)
+  expect(toasts).toEqual([])
+})
+
+test('the leader prunes snoozes that ended and sessions that are gone', async ($, on) => {
+  const clock = boot(on, 10_000)
+  mem.set('prefs', { version: 1, value: { notify: true, grouping: 'project', snoozed: {
+    '3f6c1a52-7d0e-4b8a-9c21-5e4a8f10b6d3': { until: 'change', column: 'needs' },
+    gone: { until: 10_000_000, column: 'needs' } }, clearedDone: { gone: 5 } } })
+  await $.session.start({ cwd: '/Users/me/code/x', surface: 'terminal', isInteractive: true })
+  await clock.advance(15_000)
+  expect(get('prefs')).toEqual({ notify: true, grouping: 'project', snoozed: {}, clearedDone: {} })
+})

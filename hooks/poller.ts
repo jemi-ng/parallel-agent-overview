@@ -6,7 +6,8 @@ import { readAppSessions } from './app-sessions-io'
 import { projectFor } from './core/group'
 import { waitingText } from './core/format'
 import type { Snapshot } from './core/types'
-import { LEASE_KEY, PANES_PREFIX, PREFS_KEY, SNAPSHOT_KEY, readRecords, readSnapshot, recKey } from './store'
+import { isSnoozed } from './core/prefs'
+import { LEASE_KEY, PANES_PREFIX, SNAPSHOT_KEY, readPrefs, readRecords, readSnapshot, recKey, updatePrefs } from './store'
 
 /** Kept in one place: PATH inside the desktop app may differ from a terminal's. */
 const CLAUDE_BIN = 'claude'
@@ -82,11 +83,12 @@ async function panesOpen($: any, now: number): Promise<boolean> {
   return false
 }
 
-async function notify($: any, prev: Snapshot | null, next: Snapshot): Promise<void> {
+async function notify($: any, prev: Snapshot | null, next: Snapshot, now: number): Promise<void> {
   if (!prev) return // first ever snapshot: nothing is "new" yet
-  const prefs = (await $.store.get(PREFS_KEY)) as { notify?: boolean } | undefined
-  if (prefs?.notify === false) return
+  const prefs = await readPrefs($)
+  if (!prefs.notify) return
   for (const s of needsTransitions(prev, next)) {
+    if (isSnoozed(s, prefs, now)) continue
     const text = waitingText(s)
     $.ui.toast(text ? `${s.name} needs you: ${text}` : `${s.name} needs you`)
   }
@@ -111,8 +113,9 @@ async function tick($: any, st: Loop): Promise<void> {
     const prev = await readSnapshot($)
     const next = await pollOnce($, now)
     if (!next.error) {
-      await notify($, prev, next)
+      await notify($, prev, next, now)
       await prune($, next, now)
+      await updatePrefs($, now, p => p) // drop ended snoozes and gone sessions
     }
   } catch { /* the next tick retries */ } finally { st.busy = false }
 }

@@ -44,7 +44,7 @@ export function boardView(c: ViewCtx, o: BoardOpts) {
           {due && (due.isSoon ? <Text color="error">{due.text}</Text> : <Text dimColor>{due.text}</Text>)}
         </Box>
         {isOpen
-          ? columns(column => g.rows[column].map(s => row(c, s, colWidth(c, column), false)))
+          ? columns(column => g.rows[column].map(s => row(c, s, colWidth(c, column), { isProjectShown: false })))
           : columns(column => g.rows[column].length > 0
             ? <Text dimColor>{`${g.rows[column].length} ${LANE_WORD[column]}`}</Text>
             : null)}
@@ -55,7 +55,7 @@ export function boardView(c: ViewCtx, o: BoardOpts) {
   return (
     <Box flexDirection="column">
       {errorLine(c)}
-      {c.snapshot.sessions.length === 0 ? <Text dimColor>{EMPTY_COPY}</Text> : (
+      {c.isEmpty ? <Text dimColor>{EMPTY_COPY}</Text> : (
         <Box flexDirection="column">
           <Box flexDirection="column" marginBottom={1}>
             {columns(column => column === 'needs'
