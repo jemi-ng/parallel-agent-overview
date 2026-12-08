@@ -8,11 +8,14 @@ const SURFACES = ['desktop', 'terminal'] as const
 const mem = new Map<string, unknown>()
 const statuses: (string | undefined)[] = []
 const opens: any[] = []
+let runner: (argv: readonly string[]) => { exitCode: number; stdout: string; stderr: string } =
+  () => ({ exitCode: 1, stdout: '', stderr: '' })
 let panes: { id: string; title: string; isShown: boolean; isFocused: boolean; isPlaced: boolean }[] = []
 
 /** In-memory store beneath the plugin; another session holds the lease, so nothing polls. */
 function boot(on: any, seed: Snapshot | null = snapshot) {
   const clock = mock.clock(on, { now: NOW })
+  runner = () => ({ exitCode: 1, stdout: '', stderr: '' })
   mem.clear(); statuses.length = 0; opens.length = 0; panes = []
   mem.set('lease', { owner: 'someone-else', until: NOW + 10_000_000 })
   if (seed) mem.set('snapshot', JSON.parse(JSON.stringify(seed)))
@@ -26,7 +29,7 @@ function boot(on: any, seed: Snapshot | null = snapshot) {
   on('command.register', (_$: any, e: any) => ({ value: { command: e.name } }))
   on('ui.open', (_$: any, e: any) => { opens.push(e); return { value: { isPlaced: true } } })
   on('ui.status', (_$: any, e: any) => { statuses.push(e.text); return { value: undefined } })
-  on('process.run', () => ({ value: { exitCode: 1, stdout: '', stderr: '' } }))
+  on('process.run', (_$: any, e: any) => ({ value: runner(e.argv) }))
   on('command.run', () => ({}))
   on('ui.panes', () => ({ value: panes }))
   return clock
@@ -191,4 +194,47 @@ test('a shown pane writes its heartbeat every 5 s and removes it once gone', asy
   panes = []
   await clock.advance(5_000)
   expect(mem.get('panesOpen:me')).toBeUndefined()
+})
+
+const OPEN_URL = 'claude://claude.ai/epitaxy/local_docs'
+
+/** Seed `docs` with a desktop id, then record process.run argv, copies and toasts. */
+function bootOpen(on: any, exitCode: number) {
+  boot(on, { ...snapshot, sessions: snapshot.sessions.map(s => s.id === 'docs' ? { ...s, localId: 'local_docs' } : s) })
+  const ran: (readonly string[])[] = []
+  const copied: string[] = []
+  const toasts: string[] = []
+  runner = argv => { ran.push(argv); return { exitCode, stdout: '', stderr: '' } }
+  on('ui.copy', (_$: any, e: any) => { copied.push(e.text); return { value: { isCopied: true } } })
+  on('ui.toast', (_$: any, e: any) => { toasts.push(e.text); return { value: undefined } })
+  return { ran, copied, toasts }
+}
+
+test('pressing a row name opens the session in the desktop app', async ($, on) => {
+  const { ran, copied } = bootOpen(on, 0)
+  const ui: any = await $.ui.mount(pane('desktop', 'full'))
+  await ui.press({ key: 'open-docs' })
+  expect(ran).toEqual([['open', OPEN_URL]])
+  expect(copied).toEqual([])
+  await ui.unmount()
+})
+
+test('a row without a desktop id copies the resume command and toasts', async ($, on) => {
+  const { ran, copied, toasts } = bootOpen(on, 0)
+  const ui: any = await $.ui.mount(pane('desktop', 'full'))
+  await ui.press({ key: 'open-tests' })
+  expect(ran).toEqual([])
+  expect(copied).toEqual(['claude --resume tests'])
+  expect(toasts).toEqual(['Copied resume command'])
+  await ui.unmount()
+})
+
+test('open exiting non-zero falls back to copying', async ($, on) => {
+  const { ran, copied, toasts } = bootOpen(on, 1)
+  const ui: any = await $.ui.mount(pane('desktop', 'full'))
+  await ui.press({ key: 'open-docs' })
+  expect(ran).toEqual([['open', OPEN_URL]])
+  expect(copied).toEqual(['claude --resume docs'])
+  expect(toasts).toEqual(['Copied resume command'])
+  await ui.unmount()
 })

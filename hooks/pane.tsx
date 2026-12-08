@@ -1,4 +1,5 @@
 import type { On } from 'claude-code'
+import { openTarget } from './core/open'
 import type { BoardSession, Snapshot } from './core/types'
 import { PANES_PREFIX, readDues, readSnapshot } from './store'
 import type { ViewCtx } from './views/row'
@@ -65,8 +66,25 @@ function toggleGroup($: any, st: PaneState, key: string): void {
   $.ui.invalidate('ui.render')
 }
 
-/** Opening a session is wired in Task 9. */
-function openSession(_$: any, _s: BoardSession): void {}
+async function copyResume($: any, s: BoardSession): Promise<void> {
+  const t = openTarget({ ...s, localId: undefined })
+  await $.ui.copy({ text: t.kind === 'copy' ? t.text : '' })
+  $.ui.toast('Copied resume command')
+}
+
+/** Switch the desktop app to the session; copy its resume command when that is not possible. */
+async function openSession($: any, s: BoardSession): Promise<void> {
+  const target = openTarget(s)
+  try {
+    if (target.kind === 'open') {
+      const r = await $.process.run(['open', target.url])
+      if (r.exitCode === 0) return
+    }
+    await copyResume($, s)
+  } catch {
+    try { await copyResume($, s) } catch { /* nothing more to try */ }
+  }
+}
 
 async function draw($: any, e: any, st: PaneState) {
   const snapshot = (await readSnapshot($)) ?? EMPTY
@@ -78,7 +96,7 @@ async function draw($: any, e: any, st: PaneState) {
     cols: Math.max(24, Number(e.props?.bodyColumns ?? 40)),
     snapshot,
     dueOf: s => dues[s.id],
-    onOpen: s => openSession($, s),
+    onOpen: s => { void openSession($, s) },
   }
   const placement = e.props?.placement
   if (placement === 'widget') return widgetView(c)
