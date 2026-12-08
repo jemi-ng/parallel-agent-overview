@@ -130,6 +130,17 @@ Kept as approved: the amber-tinted background behind the quoted question (`Box b
 
 The reporter captures the pending question: on a permission prompt, the tool name and its command/path; on `AskUserQuestion`, the question text. Stored in the record as `waitingDetail` (≤ 200 chars), cleared when the state leaves `waiting`.
 
+**Redesign: tabs (approved 2026-12-09, supersedes the section layout above).** The user found the first build plain and cluttered and picked direction C, refined. Native elements still; the rules on colour (amber only for Needs you, red only for due soon) and the quoted question stay.
+- **Header:** `Agent inbox` title; on the right a bell glyph Button (notifications on/off, `🔔` / `🔕`), a settings glyph Button (`⚙`, shows or hides one settings row: a `Group by` Select with Status, Project, later Theme) and `Open board`. Nothing else in the header.
+- **Tabs:** one strip under the header, three Buttons in a filled Box: `N Needs you` (count amber when N > 0), `N Working` (a small pulsing dot, an animated `Svg`, while N > 0; still when motion is reduced), `N today` (sessions finished since local midnight; `Done` when none). The selected tab is the filled one. Keys `1`, `2`, `3` switch. The pane opens on Needs you if anything waits, else Working. The tab is per pane, not shared.
+- **Row:** a project tile (a small filled `Box` with the project or theme initial; one muted tint per key, stable), the name (the open Button) and the age on the right in short form (`12m`, `2h`, `2d`). Line 2, dim: project or theme, where it runs, a deadline tag. Line 3 by tab: Needs you, the quoted question on the amber tint; Working, the start of the first prompt; Done, the desktop app's one-line wrap-up of what finished (`turnWrapUp.description`), else nothing.
+- **Hover:** pointing at a row swaps the age for a `Snooze` Select (`30 min`, `2 h`, `Until it changes`) on Needs you rows, and later a theme Select (Milestone 3). No action buttons at rest.
+- **Done tab:** rows under dim `Today` and `Earlier` labels; `Clear done` at the bottom of the tab.
+- **Snoozed:** a dim `N snoozed` Button at the bottom of the Needs you tab lists them, each with `Unsnooze`.
+- **Empty tabs:** Needs you, `Nothing needs you.` plus a `Show working` Button when N Working > 0; Working, `Nothing is running.`; Done, `Nothing finished yet.` All empty keeps `No sessions running. Start one and it shows up here.`
+- **Board (full):** the same rows in three columns (Needs you widest), each column headed like its tab; rows grouped by project (or theme) under dim labels, no collapsible lanes.
+- **Widget:** unchanged, `2 need you, 2 working`.
+
 ### Actions
 
 - **Open:** jump to the session. The desktop app draws only `https:` links in mod panes, so Open is a `Button` that runs `open claude://claude.ai/epitaxy/<local_id>` through `$.process.run` (macOS; verified 2026-12-08 to switch the app's main window). The `local_` id comes from source 3. Sessions without one (terminal, background, or source 3 unavailable): copy `claude --resume <cli id>` and toast `Copied resume command`.
