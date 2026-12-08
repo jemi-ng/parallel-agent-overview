@@ -121,6 +121,13 @@ The pane draws differently by `e.props.placement`:
 - Board column widths weighted: Needs you widest, Done narrowest.
 - Plain wording: state + time ("waiting 12 min"), "Open board", "Clear done"; no middle-dot meta strings.
 
+**Native rendering choices (approved 2026-12-08, Task 7).** Mod panes draw only the app's elements, so four parts of the mockup map to the nearest native form:
+1. **Row hairlines and board column dividers:** a `Box` can restyle a border but not add one. Rows are separated by spacing (`marginBottom`), grouping comes from the section headers, and board columns are separated by `columnGap`.
+2. **Whole row clickable:** a `Button` holds only strings and `Text`. The session-name line is a plain `Button` (name plus dim state text); lines 2 and 3 sit beneath it.
+3. **Unknown-status tooltip:** there are no tooltips. In the desktop app the `?` sits in a keyed `Box`, and a hidden `Box` with `hover: { display: 'flex' }` reveals the tooltip copy. On the terminal (no pointer) the copy is shown once as a dim footer line whenever any row is unknown.
+4. **Row menu (snooze, Milestone 2):** there are no menus. Snooze is a small `Button` revealed on row hover in the desktop app. On the terminal it is always shown on Needs you rows.
+Kept as approved: the amber-tinted background behind the quoted question (`Box backgroundColor`), `Text wrap="truncate-end"` for one-line cuts, column weights via `flexGrow` 3/2/1. The desktop-history footer shows only when `appSource === 'unavailable'`.
+
 The reporter captures the pending question: on a permission prompt, the tool name and its command/path; on `AskUserQuestion`, the question text. Stored in the record as `waitingDetail` (≤ 200 chars), cleared when the state leaves `waiting`.
 
 ### Actions
