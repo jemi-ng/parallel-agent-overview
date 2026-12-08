@@ -99,9 +99,16 @@ async function redraw($: any, st: PaneState): Promise<void> {
 }
 
 /** A pick in a row's Theme select: a theme moves the session by hand; `New theme…` swaps in the name input. */
+/** Open a row's picker on desktop (one at a time), or close it with a null id. */
+function startPick($: any, st: PaneState, id: string | null, kind: 'snooze' | 'theme'): void {
+  st.edit.picking = id ? { id, kind } : null
+  $.ui.invalidate('ui.render')
+}
+
 async function pickTheme($: any, st: PaneState, s: BoardSession, value: string): Promise<void> {
   const theme = themeFromValue(value)
-  if (value === UNSORTED_VALUE) return
+  st.edit.picking = null
+  if (value === UNSORTED_VALUE) { $.ui.invalidate('ui.render'); return }
   if (theme === null) {
     st.edit.newThemeFor = s.id
     $.ui.invalidate('ui.render')
@@ -224,7 +231,9 @@ async function draw($: any, e: any, st: PaneState) {
     prefs,
     dueOf: s => dues[s.id],
     onOpen: s => { void openSession($, s) },
-    onSnooze: (s, until) => changePrefs($, st, snoozeTo(s, until)),
+    onSnooze: (s, until) => { st.edit.picking = null; return changePrefs($, st, snoozeTo(s, until)) },
+    onStartPick: (s, kind) => startPick($, st, s.id, kind),
+    onCancelPick: () => startPick($, st, null, 'theme'),
     onUnsnooze: s => changePrefs($, st, unsnooze(s)),
     themeOf: s => themes.themes[s.id]?.theme,
     themeNames,
@@ -282,7 +291,7 @@ async function openWidget($: any): Promise<void> {
 export function registerPane(on: On): void {
   const st: PaneState = {
     tab: null, isSettingsOpen: false, isSnoozedOpen: false, isBeating: false, seen: null,
-    edit: { newThemeFor: null, deadline: null, deadlineText: '', isDeadlineInvalid: false },
+    edit: { picking: null, newThemeFor: null, deadline: null, deadlineText: '', isDeadlineInvalid: false },
   }
   let started = false
 

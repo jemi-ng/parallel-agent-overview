@@ -353,11 +353,14 @@ for (const surface of SURFACES) {
   test(`snooze picks store their ends and move the row to N snoozed (${surface})`, async ($, on) => {
     boot(on)
     const ui: any = await $.ui.mount(pane(surface, 'dock'))
+    await reveal(ui, surface, 'snooze-push-fix')
     const sel = await ui.find({ key: 'snooze-push-fix' })
     expect(sel?.type).toBe('Select')
     expect(sel?.props.label).toBe('Snooze')
     expect((sel?.props.options as any[]).map(o => o.label)).toEqual(['30 min', '2 h', 'Until it changes'])
+    await reveal(ui, surface, 'snooze-docs')
     expect(await ui.find({ key: 'snooze-docs' })).toBeUndefined()
+    await reveal(ui, surface, 'snooze-push-fix')
     await ui.select({ key: 'snooze-push-fix', value: '30m' })
     expect(prefsIn().snoozed).toEqual({ 'push-fix': { until: NOW + 30 * MIN, column: 'needs' } })
     expect((await ui.find({ key: 'tab-needs' }))?.text).toBe('1 Needs you')
@@ -365,12 +368,15 @@ for (const surface of SURFACES) {
     expect((await ui.find({ key: 'toggle-snoozed' }))?.text).toBe('1 snoozed')
     await ui.press({ key: 'toggle-snoozed' })
     expect(await ui.find({ text: 'Fix the push hook' })).toBeDefined()
+    await reveal(ui, surface, 'snooze-push-fix')
     expect(await ui.find({ key: 'snooze-push-fix' })).toBeUndefined()
     await ui.press({ key: 'unsnooze-push-fix' })
     expect(prefsIn().snoozed).toEqual({})
     expect((await ui.find({ key: 'tab-needs' }))?.text).toBe('2 Needs you')
     expect(await ui.find({ key: 'toggle-snoozed' })).toBeUndefined()
+    await reveal(ui, surface, 'snooze-push-fix')
     await ui.select({ key: 'snooze-push-fix', value: '2h' })
+    await reveal(ui, surface, 'snooze-db-pick')
     await ui.select({ key: 'snooze-db-pick', value: 'change' })
     expect(prefsIn().snoozed).toEqual({
       'push-fix': { until: NOW + 120 * MIN, column: 'needs' },
@@ -394,20 +400,42 @@ for (const surface of SURFACES) {
   })
 }
 
-test('the snooze Select hides until hover in the desktop app; the terminal shows it always', async ($, on) => {
+test('desktop: hovering a row shows Snooze and Theme buttons; a press opens a picker that stays put', async ($, on) => {
   boot(on)
   const ui: any = await $.ui.mount(pane('desktop', 'dock'))
   const drawn = await ui.drawn()
-  const box = holderOf(drawn, 'snooze-push-fix')
+  // No Select hides on hover: its list opens outside the row and would lose its anchor.
+  expect(byKey(drawn, 'snooze-push-fix')).toBeUndefined()
+  expect(byKey(drawn, 'theme-push-fix')).toBeUndefined()
+  const box = holderOf(drawn, 'pick-snooze-push-fix')
   expect(box.props.display).toBe('none')
   expect(box.hover).toEqual({ display: 'flex' })
-  // The row is the keyed Box the hover scopes to.
+  expect(holderOf(drawn, 'pick-theme-push-fix')).toBe(box)
   expect(byKey(drawn, 'row-push-fix')).toBeDefined()
+
+  await ui.press({ key: 'pick-theme-push-fix' })
+  const open = await ui.drawn()
+  const sel = holderOf(open, 'theme-push-fix')
+  expect(sel.props.display).not.toBe('none')
+  expect(sel.hover).toBeUndefined()
+  expect(byKey(open, 'cancel-pick-push-fix')).toBeDefined()
+  expect(byKey(open, 'pick-theme-push-fix')).toBeUndefined()
+  await ui.press({ key: 'cancel-pick-push-fix' })
+  expect(await ui.find({ key: 'theme-push-fix' })).toBeUndefined()
+
+  await ui.press({ key: 'pick-snooze-push-fix' })
+  expect((await ui.find({ key: 'snooze-push-fix' }))?.type).toBe('Select')
+  await ui.press({ key: 'pick-theme-db-pick' }) // one picker open at a time
+  expect(await ui.find({ key: 'snooze-push-fix' })).toBeUndefined()
+  await ui.select({ key: 'theme-db-pick', value: 'unsorted' })
+  expect(await ui.find({ key: 'theme-db-pick' })).toBeUndefined()
   await ui.unmount()
+
   const term: any = await $.ui.mount(pane('terminal', 'dock'))
   const plain = holderOf(await term.drawn(), 'snooze-push-fix')
   expect(plain.props.display).not.toBe('none')
   expect(plain.hover).toBeUndefined()
+  expect(await term.find({ key: 'pick-snooze-push-fix' })).toBeUndefined()
   await term.unmount()
 })
 
@@ -637,6 +665,12 @@ test('a prefs write prunes entries of sessions gone from the snapshot', async ($
 })
 
 /** Themes over the fixture: Job hunt due in 2 days, Infra (hand-set) due Dec 20, `tests` not sorted yet. */
+/** On desktop a picker opens from its hover button; the terminal draws it always. */
+async function reveal(ui: any, surface: string, key: string) {
+  if (surface !== 'desktop' || (await ui.find({ key }))) return
+  if (await ui.find({ key: `pick-${key}` })) await ui.press({ key: `pick-${key}` })
+}
+
 function seedThemes(grouping: 'status' | 'theme' = 'theme') {
   mem.set('prefs', { grouping })
   mem.set('theme:push-fix', { theme: 'Job hunt', source: 'auto' })
@@ -655,24 +689,31 @@ for (const surface of SURFACES) {
     boot(on)
     seedThemes('status')
     const ui: any = await $.ui.mount(pane(surface, 'dock'))
+    await reveal(ui, surface, 'theme-push-fix')
     const sel = await ui.find({ key: 'theme-push-fix' })
     expect(sel?.type).toBe('Select')
     expect(sel?.props.label).toBe('Theme')
     expect(sel?.props.value).toBe('theme:Job hunt')
     expect((sel?.props.options as any[]).map(o => o.label)).toEqual(['alpha', 'Infra', 'Job hunt', 'New theme…'])
     await ui.press({ key: 'tab-working' })
+    await reveal(ui, surface, 'theme-docs')
     expect((await ui.find({ key: 'theme-docs' }))?.props.value).toBe('theme:Job hunt')
+    await reveal(ui, surface, 'theme-tests')
     const unsorted = await ui.find({ key: 'theme-tests' })
     expect(unsorted?.props.value).toBe('unsorted')
     expect((unsorted?.props.options as any[])[0]).toEqual({ value: 'unsorted', label: 'Not sorted yet' })
+    await reveal(ui, surface, 'theme-tests')
     await ui.select({ key: 'theme-tests', value: 'unsorted' })
     expect(mem.get('theme:tests')).toBeUndefined()
     expect(await ui.find({ key: 'new-theme-tests' })).toBeUndefined()
     await ui.press({ key: 'tab-done' })
+    await reveal(ui, surface, 'theme-done-2')
     expect(await ui.find({ key: 'theme-done-2' })).toBeDefined()
     await ui.press({ key: 'tab-needs' })
+    await reveal(ui, surface, 'theme-push-fix')
     await ui.select({ key: 'theme-push-fix', value: 'theme:Infra' })
     expect(mem.get('theme:push-fix')).toEqual({ theme: 'Infra', source: 'manual' })
+    await reveal(ui, surface, 'theme-push-fix')
     expect((await ui.find({ key: 'theme-push-fix' }))?.props.value).toBe('theme:Infra')
     await ui.unmount()
   })
@@ -682,6 +723,7 @@ for (const surface of SURFACES) {
     seedThemes('status')
     mem.set('appGroups', ['YouTube', 'Job hunt'])
     const ui: any = await $.ui.mount(pane(surface, 'dock'))
+    await reveal(ui, surface, 'theme-push-fix')
     const sel = await ui.find({ key: 'theme-push-fix' })
     expect((sel?.props.options as any[]).map(o => o.label)).toEqual(['alpha', 'Infra', 'Job hunt', 'YouTube', 'New theme…'])
     await ui.unmount()
@@ -691,7 +733,9 @@ for (const surface of SURFACES) {
     boot(on)
     seedThemes('status')
     const ui: any = await $.ui.mount(pane(surface, 'dock'))
+    await reveal(ui, surface, 'theme-push-fix')
     await ui.select({ key: 'theme-push-fix', value: await newThemeValue(ui, 'theme-push-fix') })
+    await reveal(ui, surface, 'theme-push-fix')
     expect(await ui.find({ key: 'theme-push-fix' })).toBeUndefined()
     const input = await ui.find({ key: 'new-theme-push-fix' })
     expect(input?.type).toBe('Input')
@@ -699,14 +743,18 @@ for (const surface of SURFACES) {
     await ui.input({ key: 'new-theme-push-fix', text: '  Side   project ' })
     expect(mem.get('theme:push-fix')).toEqual({ theme: 'Side project', source: 'manual' })
     expect(await ui.find({ key: 'new-theme-push-fix' })).toBeUndefined()
+    await reveal(ui, surface, 'theme-push-fix')
     expect((await ui.find({ key: 'theme-push-fix' }))?.props.value).toBe('theme:Side project')
     // A case variant of an existing theme takes its spelling; an empty name changes nothing.
+    await reveal(ui, surface, 'theme-db-pick')
     await ui.select({ key: 'theme-db-pick', value: await newThemeValue(ui, 'theme-db-pick') })
     await ui.input({ key: 'new-theme-db-pick', text: 'job HUNT' })
     expect(mem.get('theme:db-pick')).toEqual({ theme: 'Job hunt', source: 'manual' })
+    await reveal(ui, surface, 'theme-db-pick')
     await ui.select({ key: 'theme-db-pick', value: await newThemeValue(ui, 'theme-db-pick') })
     await ui.input({ key: 'new-theme-db-pick', text: '   ' })
     expect(mem.get('theme:db-pick')).toEqual({ theme: 'Job hunt', source: 'manual' })
+    await reveal(ui, surface, 'theme-db-pick')
     expect((await ui.find({ key: 'theme-db-pick' }))?.type).toBe('Select')
     await ui.unmount()
   })
@@ -792,20 +840,17 @@ for (const surface of SURFACES) {
   })
 }
 
-test('theme select and deadline buttons hide until hover in the desktop app; the terminal shows them', async ($, on) => {
+test('deadline buttons hide until hover in the desktop app; the terminal shows them and its Theme line', async ($, on) => {
   boot(on)
   seedThemes('theme')
   const ui: any = await $.ui.mount(pane('desktop', 'dock'))
   const drawn = await ui.drawn()
-  const box = holderOf(drawn, 'theme-push-fix')
-  expect(box.props.display).toBe('none')
-  expect(box.hover).toEqual({ display: 'flex' })
-  expect(holderOf(drawn, 'snooze-push-fix')).toBe(box)
+  expect(holderOf(drawn, 'pick-theme-push-fix').props.display).toBe('none')
   const dl = holderOf(drawn, 'clear-deadline:needs:Infra')
   expect(dl.props.display).toBe('none')
   expect(dl.hover).toEqual({ display: 'flex' })
   await ui.press({ key: 'tab-working' })
-  expect(holderOf(await ui.drawn(), 'theme-docs').props.display).toBe('none')
+  expect(holderOf(await ui.drawn(), 'pick-theme-docs').props.display).toBe('none')
   await ui.unmount()
   const term: any = await $.ui.mount(pane('terminal', 'dock'))
   await term.press({ key: 'tab-needs' }) // the tab is this pane's state, kept from the mount above

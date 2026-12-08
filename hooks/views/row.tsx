@@ -65,6 +65,8 @@ export type ViewCtx = {
   themeDueOf: (theme: string) => string | undefined
   /** This pane's open editors. */
   edit: ThemeEdit
+  onStartPick: (s: BoardSession, kind: 'snooze' | 'theme') => void
+  onCancelPick: () => void
   onPickTheme: (s: BoardSession, value: string) => Promise<void> | void
   onNewTheme: (s: BoardSession, text: string) => Promise<void> | void
   onEditDeadline: (theme: string, scope: string) => void
@@ -76,6 +78,8 @@ export type ViewCtx = {
 
 /** Which session's theme is being typed, and which group label's deadline is being edited. */
 export type ThemeEdit = {
+  /** The desktop picker opened from a row's hover button; it stays drawn until a pick or Cancel. */
+  picking: { id: string; kind: 'snooze' | 'theme' } | null
   newThemeFor: string | null
   deadline: { theme: string; scope: string } | null
   deadlineText: string
@@ -199,14 +203,27 @@ function line(c: ViewCtx, el: unknown) {
   return <Box flexShrink={0} flexDirection="row">{el}</Box>
 }
 
-/** Where there is hover: Snooze and Theme at the end of line 2, hidden until the row is hovered, so the name keeps its room. */
+/**
+ * Where there is hover: Snooze and Theme buttons at the end of line 2, hidden until the row is hovered.
+ * A press opens that picker for good (until a pick or Cancel): a Select hidden on hover would lose its
+ * anchor as soon as its list opened outside the row.
+ */
 function hoverPickers(c: ViewCtx, s: BoardSession, isSnoozable: boolean, isTyping: boolean) {
-  const { Box } = c.E
+  const { Box, Button } = c.E
+  const open = c.edit.picking?.id === s.id ? c.edit.picking.kind : null
+  if (open === 'snooze' && isSnoozable || open === 'theme' && !isTyping) {
+    return (
+      <Box flexShrink={0} flexDirection="row" columnGap={1}>
+        {open === 'snooze' ? snoozeSelect(c, s) : themeSelect(c, s)}
+        <Button key={`cancel-pick-${s.id}`} plain dimColor onPress={() => c.onCancelPick()}>Cancel</Button>
+      </Box>
+    )
+  }
   if (!isSnoozable && isTyping) return null
   return (
     <Box flexShrink={0} flexDirection="row" columnGap={1} display="none" hover={{ display: 'flex' }}>
-      {isSnoozable && snoozeSelect(c, s)}
-      {!isTyping && themeSelect(c, s)}
+      {isSnoozable && <Button key={`pick-snooze-${s.id}`} plain dimColor onPress={() => c.onStartPick(s, 'snooze')}>Snooze</Button>}
+      {!isTyping && <Button key={`pick-theme-${s.id}`} plain dimColor onPress={() => c.onStartPick(s, 'theme')}>Theme</Button>}
     </Box>
   )
 }
