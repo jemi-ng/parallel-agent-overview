@@ -199,7 +199,7 @@ function line(c: ViewCtx, el: unknown) {
   return <Box flexShrink={0} flexDirection="row">{el}</Box>
 }
 
-/** Where there is hover: Snooze and Theme beside the age, hidden until the row is hovered. */
+/** Where there is hover: Snooze and Theme at the end of line 2, hidden until the row is hovered, so the name keeps its room. */
 function hoverPickers(c: ViewCtx, s: BoardSession, isSnoozable: boolean, isTyping: boolean) {
   const { Box } = c.E
   if (!isSnoozable && isTyping) return null
@@ -222,7 +222,7 @@ export function row(c: ViewCtx, s: BoardSession, cols: number, o: RowOpts = {}) 
   const where = surfaceLabel(s)
   const due = o.isDueShown === false ? null : dueLabel(c.dueOf(s), c.now)
   const inset = insetOf(c)
-  /** Where there is hover, the picker shows beside the age on hover; elsewhere on a line of its own, so the name keeps its room. */
+  /** Where there is hover, the pickers show at the end of line 2 on hover; elsewhere on a line of its own, so the name keeps its room. */
   const isSnoozable = !o.isSnoozed && s.column === 'needs'
   const isTyping = c.edit.newThemeFor === s.id
 
@@ -235,7 +235,6 @@ export function row(c: ViewCtx, s: BoardSession, cols: number, o: RowOpts = {}) 
             <Button key={`open-${s.id}`} plain onPress={() => c.onOpen(s)}>{name}</Button>
             {s.isUnknown && <Text dimColor>?</Text>}
           </Box>
-          {hasHover(c) && hoverPickers(c, s, isSnoozable, isTyping)}
           <Text dimColor>{age}</Text>
         </Box>
         {s.isUnknown && hasHover(c) && (
@@ -243,12 +242,15 @@ export function row(c: ViewCtx, s: BoardSession, cols: number, o: RowOpts = {}) 
             <Text dimColor>{UNKNOWN_COPY}</Text>
           </Box>
         )}
-        {(project || where || due) && <Box flexDirection="row" columnGap={2} paddingLeft={inset}>
-          {project && <Text dimColor wrap="truncate-end">{project}</Text>}
-          {where && <Text dimColor wrap="truncate-end">{where}</Text>}
-          {due && (due.isSoon
-            ? <Text color="error" wrap="truncate-end">{due.text}</Text>
-            : <Text dimColor wrap="truncate-end">{due.text}</Text>)}
+        {(project || where || due || hasHover(c)) && <Box flexDirection="row" columnGap={1}>
+          <Box flexDirection="row" columnGap={2} paddingLeft={inset} flexGrow={1} width={0}>
+            {project && <Text dimColor wrap="truncate-end">{project}</Text>}
+            {where && <Text dimColor wrap="truncate-end">{where}</Text>}
+            {due && (due.isSoon
+              ? <Text color="error" wrap="truncate-end">{due.text}</Text>
+              : <Text dimColor wrap="truncate-end">{due.text}</Text>)}
+          </Box>
+          {hasHover(c) && hoverPickers(c, s, isSnoozable, isTyping)}
         </Box>}
         {detail(c, s)}
         {isSnoozable && !hasHover(c) && line(c, snoozeSelect(c, s))}
