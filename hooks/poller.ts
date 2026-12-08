@@ -6,7 +6,7 @@ import { readAppSessions } from './app-sessions-io'
 import { projectFor } from './core/group'
 import { waitingText } from './core/format'
 import type { Snapshot } from './core/types'
-import { LEASE_KEY, PANES_PREFIX, PREFS_KEY, SNAPSHOT_KEY, readRecords, recKey } from './store'
+import { LEASE_KEY, PANES_PREFIX, PREFS_KEY, SNAPSHOT_KEY, readRecords, readSnapshot, recKey } from './store'
 
 /** Kept in one place: PATH inside the desktop app may differ from a terminal's. */
 const CLAUDE_BIN = 'claude'
@@ -41,11 +41,6 @@ export async function tryLead($: any, me: string, now: number): Promise<boolean>
   const lease: Lease = { owner: me, until: now + LEASE_MS }
   const res = await $.store.set(LEASE_KEY, lease, { ifVersion: held.version })
   return !!res?.isSet
-}
-
-async function readSnapshot($: any): Promise<Snapshot | null> {
-  const v = (await $.store.get(SNAPSHOT_KEY)) as Snapshot | undefined
-  return v && typeof v === 'object' && Array.isArray(v.sessions) ? v : null
 }
 
 /** List sessions, merge the reporter records and publish the snapshot. On failure keep the last sessions. */
