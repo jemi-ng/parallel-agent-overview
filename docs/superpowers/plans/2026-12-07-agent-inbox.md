@@ -18,6 +18,7 @@
 - No real user session data committed: fixtures are hand-written or scrubbed (paths → `/Users/me/…`, names invented).
 - Look and feel per spec "Look and feel": app elements and theme colours only; rows with hairlines, not cards; amber only for Needs you, red only for due-soon; Working/Done neutral; quoted pending question is the one bold element; board column weights Needs you > Working > Done.
 - Copy, exact: column headers `Needs you (n)`, `Working (n)`, `Done (n)`; state labels `waiting N min`, `running N min`, `finished N min ago` / `finished N h ago`; buttons `Open board`, `Clear done`; deadline tags `due in N days` (≤ 3 days), `due today`, `overdue`; unknown status tooltip `Status unknown: this session started before Agent Inbox was running.`; scratch-workspace group `No folder`. Sentence case, no middle-dot meta strings.
+- Session sources (spec "Data sources"): `claude agents --json --all` (running), reporter records, and the desktop app's `local_*.json` records (optional, read-only, parsed defensively).
 - Polling: leader polls every 3 s while any pane is open, else 15 s; lease renewed every 10 s, lapses after 25 s.
 - Records of sessions gone from the list are pruned after 24 h. `waitingDetail` ≤ 200 chars.
 - Commits: Angular style `type(scope): subject`, lowercase imperative; **no** Claude co-author trailer (user's rule). One logical change per commit.
@@ -192,7 +193,7 @@ agent-inbox/
 - Modify: `hooks/register.tsx`, `hooks/store.ts`
 
 **Interfaces:**
-- Consumes: `mergeSessions` (Task 2), `projectFor` (Task 3), `readRecords` (Task 5)
+- Consumes: `mergeSessions` (Task 2), `projectFor` (Task 3), `readRecords` (Task 5). `AgentEntry.status` is optional: background entries may carry only `state` (spike finding).
 - Produces:
   - `type Snapshot = { at: number; sessions: BoardSession[]; projects: Record<string, {key: string; label: string}>; error?: string }`
   - `tryLead($, me: string, now: number): Promise<boolean>`: versioned write of `lease`; takes it if absent, owned by `me`, or `until < now`; sets `until = now + 25_000`
@@ -208,6 +209,26 @@ agent-inbox/
   - only the leader toasts (non-leader session sees no `ui.toast` call)
 - [ ] **Steps 2–4:** FAIL → implement → PASS.
 - [ ] **Step 5:** Commit `feat(poller): elect one poller per machine and publish a session snapshot`.
+
+### Task 6b: Desktop app session records (added 2026-12-08 after the spikes)
+
+**Files:**
+- Create: `hooks/core/app-sessions.ts`, `hooks/app-sessions-io.ts`, `tests/app-sessions.test.ts`, `tests/fixtures/app-session.json` (scrubbed: invented title, `/Users/me/...` paths, random uuids)
+- Modify: `hooks/poller.ts` (`pollOnce` merges it), `tests/poller.test.ts`
+
+**Interfaces:**
+- Consumes: `BoardSession`, `mergeSessions` (Task 2), `Snapshot` (Task 6)
+- Produces:
+  - `type AppSession = { localId: string; cliSessionId: string; title: string; cwd: string; lastActivityAt: number; lastTurnEdgeAt?: number; isArchived: boolean; needsAction: boolean }`
+  - `parseAppSession(json: unknown): AppSession | null`: null unless `sessionId` starts with `local_` and `cliSessionId`, `title`, `cwd` are strings; `needsAction` = non-empty `postTurnSummary.needs_action` or non-null `interruptedAwaitingPerson`
+  - `mergeAppSessions(board: BoardSession[], app: AppSession[], now: number): BoardSession[]`: for a board session whose id matches an `AppSession.cliSessionId`, set `localId`, use `title` as `name`, and set `surface: 'desktop'` when null; for an `AppSession` not on the board, not archived, with `lastActivityAt` within 7 days, add a row: column `needs` if `needsAction` else `done`, `since` = `lastTurnEdgeAt ?? lastActivityAt`, `kind: 'interactive'`, `surface: 'desktop'`, `isUnknown: false`
+  - `readAppSessions($): Promise<{ sessions: AppSession[]; isAvailable: boolean }>` in `app-sessions-io.ts`: lists `<HOME>/Library/Application Support/Claude/claude-code-sessions/*/*/local_*.json` with `$.fs.list`, reads each with `$.fs.read`, keeps what parses; any thrown error → `{ sessions: [], isAvailable: false }`
+  - `Snapshot` gains `appSource: 'ok' | 'unavailable'`; the pane footer (Task 8) shows `Desktop history unavailable: showing running sessions only.` when unavailable
+- Also amend Task 2's `BoardSession` with `localId?: string` (add it in this task).
+
+- [ ] **Step 1: Failing tests:** parse the fixture → expected `AppSession`; wrong shape (array, missing `cliSessionId`, `sessionId` without `local_`) → null; `mergeAppSessions` cases: running match gets `localId` and title; not-running recent → `done`; `needsAction` → `needs`; archived or > 7 days old → omitted; `pollOnce` with `$.fs.list` throwing → snapshot `appSource: 'unavailable'` and the running sessions intact.
+- [ ] **Steps 2–4:** FAIL → implement → PASS.
+- [ ] **Step 5:** Commit `feat(core): add desktop app session records as a fallback source`.
 
 ### Task 7: Mockup check before building views
 
@@ -241,11 +262,11 @@ agent-inbox/
 - Modify: `hooks/views/row.tsx`, `tests/views.test.tsx`
 
 **Interfaces:**
-- Consumes: the URL template from `docs/spikes.md` (Task 1)
-- Produces: `openTarget(s: BoardSession, template: string | null): { kind: 'link'; href: string } | { kind: 'copy'; text: string }`
+- Consumes: `BoardSession.localId` (Task 6b); spike result in `docs/spikes.md`: the desktop pane refuses non-`https:` `Link`s, and `open claude://claude.ai/epitaxy/<localId>` switches the app's main window.
+- Produces: `openTarget(s: BoardSession): { kind: 'open'; url: string } | { kind: 'copy'; text: string }`: `open` with `claude://claude.ai/epitaxy/${localId}` when `localId` is set, else `copy` with `claude --resume ${id}`
 
-- [ ] **Step 1: Failing tests:** desktop session + template → `link` with the id filled in; terminal or background session, or no template → `copy` `claude --resume <id>`; copy path shows toast `Copied resume command`.
-- [ ] **Steps 2–4:** FAIL → implement (row name becomes a `Link` or a `Button` calling `$.ui.copy`) → PASS.
+- [ ] **Step 1: Failing tests:** session with `localId` → `{kind:'open', url:'claude://claude.ai/epitaxy/local_…'}`; without → `{kind:'copy', text:'claude --resume <id>'}`; pressing the row's Open button runs `$.process.run(['open', url])` (stub `process.run` and assert the argv); copy path calls `$.ui.copy` and toasts `Copied resume command`; `open` exiting non-zero falls back to copy.
+- [ ] **Steps 2–4:** FAIL → implement (each row gets an `Open` `Button`; no `Link`s) → PASS.
 - [ ] **Step 5:** Manual: click a desktop row → app switches to it. Commit `feat(board): open a session from its row`.
 
 **Milestone 1 done:** `claude plugin validate .`, `tsc -p .`, `claude plugin test .` all pass; board works on real sessions.

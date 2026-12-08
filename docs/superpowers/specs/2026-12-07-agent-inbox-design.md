@@ -66,6 +66,16 @@ Verified 2026-12-07: desktop-app Code-tab sessions do appear in `claude agents -
 
 `$.store` is one JSON file per plugin, shared by every session under the user's config directory, with locked versioned writes and a 4 MiB cap; records for gone sessions are pruned so it stays small.
 
+### Data sources (revised 2026-12-08 after the spikes)
+
+1. **`claude agents --json --all`** (official): which sessions are *running* now: CLI `sessionId`, pid, cwd, kind, busy/idle. Running sessions only: after the desktop app restarts, desktop sessions not reopened are absent.
+2. **Reporter records** (ours, in `$.store`): exact busy / waiting(+what) / idle for every session running the mod. Desktop sessions report `surface: null` and `isInteractive: false` at `session.start`, so the reporter never gates on those and reads the surface later (`session.attach` / `$.session.surfaces()`), defaulting to `desktop` when the session is in source 3.
+3. **Desktop app session records** (undocumented, read-only, optional): one JSON file per desktop session at `~/Library/Application Support/Claude/claude-code-sessions/<account>/<org>/local_<id>.json`, with `sessionId` (`local_…`), `cliSessionId`, `title`, `cwd`, `lastActivityAt`, `lastTurnEdgeAt`, `isArchived`, `postTurnSummary.needs_action`, `interruptedAwaitingPerson`. Used for: keeping desktop sessions on the board when not running; the CLI-id → `local_` id map the jump needs; the desktop title. Parsed defensively: a missing folder, unreadable file or changed shape disables this source silently (noted once in the pane footer), and the board falls back to sources 1–2. The README states this dependency.
+
+Identity: sessions are matched across sources by the CLI session id.
+
+A desktop session found only in source 3 (not running) is shown if not archived and `lastActivityAt` is within the last 7 days: **Needs you** if `postTurnSummary.needs_action` is non-empty or `interruptedAwaitingPerson` is non-null, else **Done**; "finished … ago" from `lastTurnEdgeAt`. Never Working.
+
 ### Session record (written by the reporter)
 
 ```
@@ -115,7 +125,7 @@ The reporter captures the pending question: on a permission prompt, the tool nam
 
 ### Actions
 
-- **Open:** jump to the session. Desktop sessions: a `Link` to the desktop app's session URL (`claude://…`, as agent-center does). Terminal sessions: copy `claude --resume <id>` and toast "copied". **Must be spiked first** (see Risks).
+- **Open:** jump to the session. The desktop app draws only `https:` links in mod panes, so Open is a `Button` that runs `open claude://claude.ai/epitaxy/<local_id>` through `$.process.run` (macOS; verified 2026-12-08 to switch the app's main window). The `local_` id comes from source 3. Sessions without one (terminal, background, or source 3 unavailable): copy `claude --resume <cli id>` and toast `Copied resume command`.
 - **Snooze** a card for 30 min / 2 h / until it changes: it moves to the bottom and stops counting in the badge.
 - **Clear finished:** hide all Done cards until they change.
 - **Notify:** toast (and optional sound) when a session enters Needs you. On by default, toggleable.
