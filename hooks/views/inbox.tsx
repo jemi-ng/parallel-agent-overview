@@ -1,71 +1,139 @@
-import { groupSessions, projectFor, sortRows } from '../core/group'
 import type { BoardSession, Column } from '../core/types'
-import { BUTTON_INSET, EMPTY_COPY, type ViewCtx, countOf, errorLine, footers, header, row } from './row'
+import { sortRows } from '../core/group'
+import {
+  EMPTY_COPY, type ViewCtx, countOf, errorLine, footers, groupedRows, headingParts, midnightOf, pulse, row,
+} from './row'
+
+export type Grouping = 'status' | 'project'
 
 export type InboxOpts = {
-  isDoneOpen: boolean
+  tab: Column
+  isSettingsOpen: boolean
   isSnoozedOpen: boolean
-  onToggleDone: () => void
+  onTab: (tab: Column) => void
+  onToggleSettings: () => void
   onToggleSnoozed: () => void
   onOpenBoard: () => void
   onToggleNotify: () => Promise<void> | void
-  onToggleGrouping: () => Promise<void> | void
+  onGroupBy: (grouping: Grouping) => Promise<void> | void
   onClearDone: () => Promise<void> | void
 }
 
-/** The dock: Needs you and Working expanded, Done collapsed until pressed, snoozed sessions last. */
-export function inboxView(c: ViewCtx, o: InboxOpts) {
-  const { Box, Text, Button } = c.E
-  /** Done's header is a plain Button, which the desktop insets; line the text headers up with it. */
-  const inset = c.surface === 'desktop' ? BUTTON_INSET : 0
-  const isByProject = c.prefs.grouping === 'project'
-  const project = (s: BoardSession) => c.snapshot.projects[s.id] ?? projectFor(s.cwd, null)
+const TABS: readonly Column[] = ['needs', 'working', 'done']
 
-  const rowsOf = (column: Column) => {
-    const sessions = c.snapshot.sessions.filter(s => s.column === column)
-    if (!isByProject) return sortRows(sessions, c.dueOf, c.now).map(s => row(c, s, c.cols))
-    const groups = groupSessions(sessions, 'project', {
-      project,
-      theme: s => ({ key: '', label: '', due: c.dueOf(s) }),
-    }, c.now)
-    return groups.map(g => (
-      <Box key={`group-${column}-${g.key}`} flexDirection="column">
-        <Box paddingLeft={inset}><Text dimColor>{g.label}</Text></Box>
-        {g.rows[column].map(s => row(c, s, c.cols, { isProjectShown: false }))}
-      </Box>
-    ))
-  }
-  const doneCount = countOf(c.snapshot, 'done')
+const GROUP_OPTIONS = [{ value: 'status', label: 'Status' }, { value: 'project', label: 'Project' }]
 
+/** Behind the tab strip: a neutral fill. The terminal draws no alpha, so there the selected tab's chrome alone marks it. */
+const STRIP_FILL = 'rgba(127, 127, 127, 0.12)'
+
+/** Bell, settings and Open board, right-aligned; the pane's title bar already names the pane. */
+function header(c: ViewCtx, o: InboxOpts) {
+  const { Box, Button } = c.E
   return (
-    <Box flexDirection="column">
-      <Box flexDirection="row" flexWrap="wrap" justifyContent="flex-end" columnGap={2} marginBottom={1}>
-        <Button key="toggle-notify" plain dimColor onPress={o.onToggleNotify}>
-          {c.prefs.notify ? 'Notifications on' : 'Notifications off'}
-        </Button>
-        <Button key="toggle-grouping" plain dimColor onPress={o.onToggleGrouping}>
-          {isByProject ? 'Group by status' : 'Group by project'}
-        </Button>
+    <Box flexDirection="row" justifyContent="flex-end" alignItems="center" marginBottom={1}>
+      <Box flexDirection="row" columnGap={1} alignItems="center">
+        <Button key="toggle-notify" plain onPress={o.onToggleNotify}>{c.prefs.notify ? '🔔' : '🔕'}</Button>
+        <Button key="toggle-settings" plain onPress={o.onToggleSettings}>⚙</Button>
         <Button key="open-board" onPress={o.onOpenBoard}>Open board</Button>
       </Box>
+    </Box>
+  )
+}
+
+function settings(c: ViewCtx, o: InboxOpts) {
+  const { Box, Select } = c.E
+  return (
+    <Box marginBottom={1}>
+      <Select key="group-by" label="Group by" options={GROUP_OPTIONS}
+        value={c.prefs.grouping === 'project' ? 'project' : 'status'}
+        onSelect={(v: string) => o.onGroupBy(v === 'project' ? 'project' : 'status')} />
+    </Box>
+  )
+}
+
+/** Three Buttons in a filled strip; the selected one is the filled native button, the rest plain. */
+function tabs(c: ViewCtx, o: InboxOpts) {
+  const { Box, Button } = c.E
+  return (
+    <Box flexDirection="row" flexWrap="wrap" columnGap={1} alignItems="center" marginBottom={1}
+      backgroundColor={c.surface === 'terminal' ? undefined : STRIP_FILL}>
+      {TABS.map(column => {
+        const label = headingParts(c, column)
+        const button = column === o.tab
+          ? <Button key={`tab-${column}`} variant="secondary" onPress={() => o.onTab(column)}>{label}</Button>
+          : <Button key={`tab-${column}`} plain onPress={() => o.onTab(column)}>{label}</Button>
+        return column === 'working' && countOf(c.snapshot, 'working') > 0
+          ? <Box flexDirection="row" columnGap={1} alignItems="center">{pulse(c)}{button}</Box>
+          : button
+      })}
+    </Box>
+  )
+}
+
+function quiet(c: ViewCtx, text: string) {
+  const { Box, Text } = c.E
+  return <Box marginBottom={1}><Text dimColor>{text}</Text></Box>
+}
+
+function needsTab(c: ViewCtx, o: InboxOpts) {
+  const { Box, Button } = c.E
+  const needs = c.snapshot.sessions.filter(s => s.column === 'needs')
+  return [
+    needs.length > 0 ? groupedRows(c, needs, 'needs', c.cols) : [
+      quiet(c, 'Nothing needs you.'),
+      countOf(c.snapshot, 'working') > 0 && (
+        <Box marginBottom={1}>
+          <Button key="show-working" plain onPress={() => o.onTab('working')}>Show working</Button>
+        </Box>
+      ),
+    ],
+    c.snoozed.length > 0 && (
+      <Box marginBottom={1}>
+        <Button key="toggle-snoozed" plain dimColor onPress={o.onToggleSnoozed}>{`${c.snoozed.length} snoozed`}</Button>
+      </Box>
+    ),
+    o.isSnoozedOpen && sortRows(c.snoozed, c.dueOf, c.now).map((s: BoardSession) => row(c, s, c.cols, { isSnoozed: true })),
+  ]
+}
+
+function workingTab(c: ViewCtx) {
+  const working = c.snapshot.sessions.filter(s => s.column === 'working')
+  return working.length > 0 ? groupedRows(c, working, 'working', c.cols) : quiet(c, 'Nothing is running.')
+}
+
+/** Rows under dim Today and Earlier labels, split at local midnight; Clear done at the bottom. */
+function doneTab(c: ViewCtx, o: InboxOpts) {
+  const { Box, Text, Button } = c.E
+  const done = c.snapshot.sessions.filter(s => s.column === 'done')
+  if (done.length === 0) return quiet(c, 'Nothing finished yet.')
+  const midnight = midnightOf(c.now)
+  const part = (label: string, pool: BoardSession[]) => pool.length > 0 && (
+    <Box flexDirection="column">
+      <Box marginBottom={1}><Text dimColor>{label}</Text></Box>
+      {groupedRows(c, pool, 'done', c.cols)}
+    </Box>
+  )
+  return [
+    part('Today', done.filter(s => s.since >= midnight)),
+    part('Earlier', done.filter(s => s.since < midnight)),
+    <Box>
+      <Button key="clear-done" plain dimColor onPress={o.onClearDone}>Clear done</Button>
+    </Box>,
+  ]
+}
+
+/** The dock: header, optional settings row, the status tabs and the picked tab's rows. */
+export function inboxView(c: ViewCtx, o: InboxOpts) {
+  const { Box, Text } = c.E
+  return (
+    <Box flexDirection="column">
+      {header(c, o)}
+      {o.isSettingsOpen && settings(c, o)}
       {errorLine(c)}
       {c.isEmpty ? <Text dimColor>{EMPTY_COPY}</Text> : (
         <Box flexDirection="column">
-          <Box marginBottom={1} paddingLeft={inset}><Text color="warning">{header('needs', countOf(c.snapshot, 'needs'))}</Text></Box>
-          {rowsOf('needs')}
-          <Box marginBottom={1} paddingLeft={inset}><Text>{header('working', countOf(c.snapshot, 'working'))}</Text></Box>
-          {rowsOf('working')}
-          <Box flexDirection="row" columnGap={2} marginBottom={1}>
-            <Button key="toggle-done" plain onPress={o.onToggleDone}>{header('done', doneCount)}</Button>
-            {doneCount > 0 && <Button key="clear-done" plain dimColor onPress={o.onClearDone}>Clear done</Button>}
-          </Box>
-          {o.isDoneOpen ? rowsOf('done') : null}
-          {c.snoozed.length > 0 && (
-            <Box marginBottom={1}>
-              <Button key="toggle-snoozed" plain dimColor onPress={o.onToggleSnoozed}>{`Snoozed (${c.snoozed.length})`}</Button>
-            </Box>
-          )}
-          {o.isSnoozedOpen ? sortRows(c.snoozed, c.dueOf, c.now).map(s => row(c, s, c.cols, { isSnoozed: true })) : null}
+          {tabs(c, o)}
+          {o.tab === 'needs' ? needsTab(c, o) : o.tab === 'working' ? workingTab(c) : doneTab(c, o)}
         </Box>
       )}
       {footers(c)}

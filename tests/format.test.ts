@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { dueLabel, stateLabel, truncate, waitingText } from '../hooks/core/format'
+import { dueLabel, shortAge, stateLabel, truncate, waitingText } from '../hooks/core/format'
 import type { BoardSession } from '../hooks/core/types'
 
 const MIN = 60_000
@@ -60,4 +60,15 @@ test('waitingText', () => {
   expect(waitingText(n({ waitingFor: 'permission prompt' }))).toBe('permission prompt')
   expect(waitingText(n({}))).toBeNull()
   expect(waitingText(sess({ column: 'working', waitingFor: 'dialog open' }))).toBeNull()
+})
+
+test('shortAge: 1m under a minute, then minutes, hours and days rounded down', () => {
+  expect(shortAge(now - 10_000, now)).toBe('1m')
+  expect(shortAge(now, now)).toBe('1m')
+  expect(shortAge(now - 12 * MIN, now)).toBe('12m')
+  expect(shortAge(now - 59 * MIN, now)).toBe('59m')
+  expect(shortAge(now - 60 * MIN, now)).toBe('1h')
+  expect(shortAge(now - 179 * MIN, now)).toBe('2h')
+  expect(shortAge(now - 24 * 60 * MIN, now)).toBe('1d')
+  expect(shortAge(now - 60 * 60 * MIN, now)).toBe('2d')
 })

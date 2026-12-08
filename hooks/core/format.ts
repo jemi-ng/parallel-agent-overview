@@ -10,6 +10,14 @@ export function stateLabel(s: BoardSession, now: number): string {
   return `finished ${span} ago`
 }
 
+/** A row's age at a glance: `1m` under a minute, then `12m`, `2h`, `2d`, each rounded down. */
+export function shortAge(since: number, now: number): string {
+  const mins = Math.max(1, Math.floor((now - since) / 60_000))
+  if (mins < 60) return `${mins}m`
+  const hours = Math.floor(mins / 60)
+  return hours < 24 ? `${hours}h` : `${Math.floor(hours / 24)}d`
+}
+
 export function dueLabel(due: string | undefined, now: number): { text: string; isSoon: boolean } | null {
   const m = due && /^(\d{4})-(\d{2})-(\d{2})$/.exec(due)
   if (!m) return null
