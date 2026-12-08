@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Repo: `~/code/agent-inbox` (create `~/code`); plugin name `agent-inbox`; MIT license.
+- Repo: `~/Developer/agent-inbox`; plugin name `agent-inbox`; MIT license.
 - No DOM, no Node APIs in the module: everything outside goes through `$` (`$.process`, `$.store`, `$.fs`, `$.model`, `$.clock`, `$.ui`).
 - Never edit `~/.claude/settings.json` or any global config.
 - No real user session data committed: fixtures are hand-written or scrubbed (paths → `/Users/me/…`, names invented).
@@ -91,10 +91,10 @@ agent-inbox/
 **Interfaces:**
 - Produces: a loadable plugin named `agent-inbox`; `docs/spikes.md` answering the three questions below, which Tasks 5, 6 and 9 read.
 
-- [ ] **Step 1:** `mkdir -p ~/code/agent-inbox && cd ~/code/agent-inbox && git init && git branch -m main`; copy spec and plan into `docs/superpowers/`.
+- [ ] **Step 1:** `mkdir -p ~/Developer/agent-inbox && cd ~/Developer/agent-inbox && git init && git branch -m main`; copy spec and plan into `docs/superpowers/`.
 - [ ] **Step 2:** Write the manifest (`{ "name": "agent-inbox", "version": "0.1.0", "description": "See every Claude Code session on one board: needs you, working, done." }`), `hooks.json`, and a throwaway `register.tsx` that on `session.start` writes `{ at: Date.now(), surface: e.surface, isInteractive: e.isInteractive }` to `$.store` key `spike:<sessionId>`, sets `$.ui.status` to the count of `spike:` keys it can read, and on `session.state` sets `$.ui.status(e.status + (e.waitingFor ? ' ' + e.waitingFor : ''))`. Registers `/inbox-spike` which opens a pane containing three `Link`s: `claude://resume?session=<id>`, `claude://session/<id>`, `claude://code/session/<id>` for another live session id taken from `claude agents --json`.
 - [ ] **Step 3:** Run `claude plugin validate .` and `tsc -p .`. Expected: no errors.
-- [ ] **Step 4: Spike A — loads everywhere.** Start the mod in a terminal session (`claude --plugin-dir ~/code/agent-inbox`) and in a desktop Code-tab session (install from the local folder). Expected: the status line shows the state changing in both. Record whether `e.surface`, `e.isInteractive` differ, and whether background sessions (`claude agents` dispatch) load it.
+- [ ] **Step 4: Spike A — loads everywhere.** Start the mod in a terminal session (`claude --plugin-dir ~/Developer/agent-inbox`) and in a desktop Code-tab session (install from the local folder). Expected: the status line shows the state changing in both. Record whether `e.surface`, `e.isInteractive` differ, and whether background sessions (`claude agents` dispatch) load it.
 - [ ] **Step 5: Spike B — shared store.** With two sessions open, each status line shows `2`. Record yes/no.
 - [ ] **Step 6: Spike C — jump.** In the desktop app, click each link. Record which (if any) switches to that session. If none: check how agent-center builds its links (`ayanguas/agent-center`, search `claude://`) and try that form. Record the working URL template, or "none".
 - [ ] **Step 7:** Write the three results in `docs/spikes.md`, then replace `register.tsx` with an empty `register` (keep manifest). Commit: `chore: scaffold agent-inbox plugin and record spike findings`.
