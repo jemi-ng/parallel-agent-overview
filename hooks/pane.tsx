@@ -107,6 +107,7 @@ const clearDone = (done: BoardSession[]) => (p: Prefs, now: number): Prefs => ({
 })
 
 const toggleNotify = (p: Prefs): Prefs => ({ ...p, notify: !p.notify })
+const toggleAutoOpen = (p: Prefs): Prefs => ({ ...p, autoOpen: !p.autoOpen })
 const groupBy = (grouping: Grouping) => (p: Prefs): Prefs => ({ ...p, grouping })
 
 async function copyResume($: any, s: BoardSession): Promise<void> {
@@ -150,7 +151,7 @@ async function draw($: any, e: any, st: PaneState) {
     onUnsnooze: s => changePrefs($, st, unsnooze(s)),
   }
   const placement = e.props?.placement
-  if (placement === 'widget') return widgetView(c)
+  if (placement === 'widget') return widgetView(c, () => { void openPane($, false) })
   if (placement === 'full') return boardView(c)
   // The pane opens on Needs you if anything waits, else Working; from then on the tab is the person's.
   if (st.tab === null && !c.isEmpty) st.tab = visible.some(s => s.column === 'needs') ? 'needs' : 'working'
@@ -163,9 +164,20 @@ async function draw($: any, e: any, st: PaneState) {
     onToggleSnoozed: () => toggleSnoozed($, st),
     onOpenBoard: () => { void openPane($, true) },
     onToggleNotify: () => changePrefs($, st, toggleNotify),
+    onToggleAutoOpen: () => changePrefs($, st, toggleAutoOpen),
     onGroupBy: grouping => changePrefs($, st, groupBy(grouping)),
     onClearDone: () => changePrefs($, st, clearDone(visible.filter(s => s.column === 'done'))),
   })
+}
+
+/** A chat starts: show the inbox as a small widget, unless the person turned that off or it is already open. */
+async function openWidget($: any): Promise<void> {
+  try {
+    if (!(await readPrefs($)).autoOpen) return
+    const panes = (await $.ui.panes()) as readonly { id: string }[]
+    if (panes.some(p => p.id === PANE)) return
+    await $.ui.open({ id: PANE, title: TITLE, placement: 'widget' })
+  } catch { /* the badge and /inbox still work */ }
 }
 
 /** `/inbox`, `/inbox board`, the pane in its three seats, the badge and the pane heartbeat. */
@@ -188,6 +200,7 @@ export function registerPane(on: On): void {
       $.clock.every(REFRESH_MS, () => { void refresh($, st) })
       $.clock.every(HEARTBEAT_MS, () => { void heartbeat($, st) })
       void refresh($, st)
+      await openWidget($)
     }
     return out
   })

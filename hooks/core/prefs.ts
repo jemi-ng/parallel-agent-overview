@@ -7,13 +7,15 @@ export type Snooze = { until: number | 'change'; column: Column }
 /** The person's choices, shared by every pane through `$.store`. */
 export type Prefs = {
   notify: boolean
+  /** Open the inbox as a small widget whenever a chat starts. */
+  autoOpen: boolean
   grouping: Grouping
   snoozed: Record<string, Snooze>
   /** When Clear done was pressed, per session id. */
   clearedDone: Record<string, number>
 }
 
-export const DEFAULT_PREFS: Prefs = { notify: true, grouping: 'status', snoozed: {}, clearedDone: {} }
+export const DEFAULT_PREFS: Prefs = { notify: true, autoOpen: true, grouping: 'status', snoozed: {}, clearedDone: {} }
 
 export const SNOOZE_30_MIN = 30 * 60_000
 export const SNOOZE_2_H = 2 * 60 * 60_000
@@ -39,6 +41,7 @@ export function parsePrefs(v: unknown): Prefs {
   }
   return {
     notify: o.notify !== false,
+    autoOpen: o.autoOpen !== false,
     grouping: GROUPINGS.includes(o.grouping as Grouping) ? (o.grouping as Grouping) : 'status',
     snoozed,
     clearedDone,

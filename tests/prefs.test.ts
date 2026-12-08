@@ -9,7 +9,7 @@ const prefs = (p: Partial<Prefs>): Prefs => ({ ...DEFAULT_PREFS, ...p })
 const ids = (xs: BoardSession[]) => xs.map(x => x.id)
 
 test('defaults: notify on, grouped by status, nothing snoozed or cleared', () => {
-  expect(DEFAULT_PREFS).toEqual({ notify: true, grouping: 'status', snoozed: {}, clearedDone: {} })
+  expect(DEFAULT_PREFS).toEqual({ notify: true, autoOpen: true, grouping: 'status', snoozed: {}, clearedDone: {} })
 })
 
 test('parsePrefs fills defaults and drops junk; notify stays on unless false', () => {

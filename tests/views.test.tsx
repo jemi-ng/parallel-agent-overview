@@ -282,7 +282,7 @@ for (const surface of SURFACES) {
   test(`widget: counts only (${surface})`, async ($, on) => {
     boot(on)
     const ui: any = await $.ui.mount(pane(surface, 'widget'))
-    expect((await ui.find({ type: 'Text', text: /need you/ }))?.text).toBe('2 need you, 2 working')
+    expect((await ui.find({ key: 'widget-open' }))?.text).toBe('2 need you, 2 working')
     await ui.unmount()
   })
 
@@ -439,7 +439,7 @@ test('the board and widget leave snoozed sessions out', async ($, on) => {
   expect(await full.find({ type: 'Text', text: '1 Needs you' })).toBeDefined()
   await full.unmount()
   const widget: any = await $.ui.mount(pane('terminal', 'widget'))
-  expect((await widget.find({ type: 'Text', text: /need you/ }))?.text).toBe('1 need you, 2 working')
+  expect((await widget.find({ key: 'widget-open' }))?.text).toBe('1 need you, 2 working')
   await widget.unmount()
 })
 
@@ -498,9 +498,49 @@ test('/inbox opens the dock pane and /inbox board opens it full', async ($, on) 
   await $.command.run({ command: 'inbox' } as any)
   await $.command.run({ command: 'inbox', args: 'board' } as any)
   expect(opens.map(o => [o.id, o.title, o.placement])).toEqual([
+    ['agent-inbox', 'Agent inbox', 'widget'],
     ['agent-inbox', 'Agent inbox', undefined],
     ['agent-inbox', 'Agent inbox', 'full'],
   ])
+})
+
+test('a chat opens the inbox as a small widget when it starts', async ($, on) => {
+  boot(on)
+  await $.session.start({ cwd: '/Users/me/code/x', surface: 'desktop', isInteractive: true })
+  expect(opens.map(o => [o.id, o.placement])).toEqual([['agent-inbox', 'widget']])
+})
+
+test('no widget at chat start when Open in every chat is off', async ($, on) => {
+  boot(on)
+  mem.set('prefs', { notify: true, grouping: 'status', snoozed: {}, clearedDone: {}, autoOpen: false })
+  await $.session.start({ cwd: '/Users/me/code/x', surface: 'desktop', isInteractive: true })
+  expect(opens).toEqual([])
+})
+
+test('no second open at chat start when the pane is already open', async ($, on) => {
+  boot(on)
+  panes = [{ id: 'agent-inbox', title: 'Agent inbox', isShown: true, isFocused: false, isPlaced: true }]
+  await $.session.start({ cwd: '/Users/me/code/x', surface: 'desktop', isInteractive: true })
+  expect(opens).toEqual([])
+})
+
+test('settings toggle Open in every chat', async ($, on) => {
+  boot(on)
+  const ui: any = await $.ui.mount(pane('desktop', 'dock'))
+  await ui.press({ key: 'toggle-settings' })
+  expect((await ui.find({ key: 'toggle-auto-open' }))?.text).toBe('Open in every chat: on')
+  await ui.press({ key: 'toggle-auto-open' })
+  expect((mem.get('prefs') as any).autoOpen).toBe(false)
+  await ui.unmount()
+})
+
+test('pressing the widget opens the full inbox', async ($, on) => {
+  boot(on)
+  const ui: any = await $.ui.mount(pane('desktop', 'widget'))
+  await ui.press({ key: 'widget-open' })
+  expect(opens.at(-1)?.placement).toBeUndefined()
+  expect(opens.at(-1)?.id).toBe('agent-inbox')
+  await ui.unmount()
 })
 
 test('Open board opens the pane full', async ($, on) => {
@@ -591,6 +631,6 @@ test('a prefs write prunes entries of sessions gone from the snapshot', async ($
   mem.set('prefs', { snoozed: { gone: { until: 'change', column: 'needs' } }, clearedDone: { gone: 1, 'done-1': NOW } })
   const ui: any = await $.ui.mount(pane('terminal', 'dock'))
   await ui.press({ key: 'toggle-notify' })
-  expect(prefsIn()).toEqual({ notify: false, grouping: 'status', snoozed: {}, clearedDone: { 'done-1': NOW } })
+  expect(prefsIn()).toEqual({ notify: false, autoOpen: true, grouping: 'status', snoozed: {}, clearedDone: { 'done-1': NOW } })
   await ui.unmount()
 })

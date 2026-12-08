@@ -15,6 +15,7 @@ export type InboxOpts = {
   onToggleSnoozed: () => void
   onOpenBoard: () => void
   onToggleNotify: () => Promise<void> | void
+  onToggleAutoOpen: () => Promise<void> | void
   onGroupBy: (grouping: Grouping) => Promise<void> | void
   onClearDone: () => Promise<void> | void
 }
@@ -41,12 +42,15 @@ function header(c: ViewCtx, o: InboxOpts) {
 }
 
 function settings(c: ViewCtx, o: InboxOpts) {
-  const { Box, Select } = c.E
+  const { Box, Select, Button } = c.E
   return (
-    <Box marginBottom={1}>
+    <Box flexDirection="row" flexWrap="wrap" columnGap={2} alignItems="center" marginBottom={1}>
       <Select key="group-by" label="Group by" options={GROUP_OPTIONS}
         value={c.prefs.grouping === 'project' ? 'project' : 'status'}
         onSelect={(v: string) => o.onGroupBy(v === 'project' ? 'project' : 'status')} />
+      <Button key="toggle-auto-open" plain dimColor onPress={o.onToggleAutoOpen}>
+        {`Open in every chat: ${c.prefs.autoOpen ? 'on' : 'off'}`}
+      </Button>
     </Box>
   )
 }
