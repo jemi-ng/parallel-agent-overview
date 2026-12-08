@@ -1,0 +1,40 @@
+import type { BoardSession } from './types'
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+export function stateLabel(s: BoardSession, now: number): string {
+  const mins = Math.max(1, Math.floor((now - s.since) / 60_000))
+  const span = mins >= 60 ? `${Math.floor(mins / 60)} h` : `${mins} min`
+  if (s.column === 'needs') return `waiting ${span}`
+  if (s.column === 'working') return `running ${span}`
+  return `finished ${span} ago`
+}
+
+export function dueLabel(due: string | undefined, now: number): { text: string; isSoon: boolean } | null {
+  const m = due && /^(\d{4})-(\d{2})-(\d{2})$/.exec(due)
+  if (!m) return null
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])]
+  const today = new Date(now)
+  // Date.UTC on the local Y/M/D keeps the day difference free of DST offsets.
+  const days = Math.round((Date.UTC(y, mo - 1, d) - Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())) / 86_400_000)
+  if (days < 0) return { text: 'overdue', isSoon: true }
+  if (days === 0) return { text: 'due today', isSoon: true }
+  if (days <= 3) return { text: `due in ${days} day${days === 1 ? "" : "s"}`, isSoon: true }
+  return { text: `due ${MONTHS[mo - 1]} ${d}`, isSoon: false }
+}
+
+export function truncate(text: string, columns: number): string {
+  const chars = [...text.replace(/\s*[\r\n]+\s*/g, ' ')]
+  if (chars.length <= columns) return chars.join('')
+  return chars.slice(0, Math.max(0, columns - 1)).join('') + '…'
+}
+
+export function waitingText(s: BoardSession): string | null {
+  if (s.column !== 'needs' || !s.waitingFor) return null
+  const detail = s.waitingDetail
+  if (s.waitingFor === 'permission prompt' && detail) {
+    return `Allow ${detail.replace(/^[^:\s]+: /, '')}?`
+  }
+  if (s.waitingFor === 'input needed' && detail) return `"${detail}"`
+  return s.waitingFor
+}
