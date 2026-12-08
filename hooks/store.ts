@@ -19,3 +19,8 @@ export async function readRecords($: any): Promise<Record<string, SessionRecord>
 export async function writeRecord($: any, rec: SessionRecord): Promise<void> {
   await $.store.set(recKey(rec.sessionId), rec)
 }
+
+export const LEASE_KEY = 'lease'
+export const SNAPSHOT_KEY = 'snapshot'
+export const PANES_PREFIX = 'panesOpen:'
+export const PREFS_KEY = 'prefs'

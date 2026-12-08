@@ -1,6 +1,6 @@
 /** One entry of `claude agents --json`. Background entries may carry only `state`. */
 export type AgentEntry = {
-  pid: number
+  pid?: number
   cwd: string
   kind: 'interactive' | 'background'
   startedAt: number
@@ -37,4 +37,13 @@ export type BoardSession = {
   waitingDetail?: string
   since: number
   firstPrompt?: string
+}
+
+/** What the leader publishes in `$.store` for every board pane and badge. */
+export type Snapshot = {
+  at: number
+  sessions: BoardSession[]
+  /** Project identity per session id. */
+  projects: Record<string, { key: string; label: string }>
+  error?: string
 }

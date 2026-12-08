@@ -1,0 +1,163 @@
+import { expect, mock, test } from 'claude-code/testing'
+import { agents } from './fixtures/agents'
+import { needsTransitions, parseAgents } from '../hooks/core/poller'
+import { pollOnce, tryLead } from '../hooks/poller'
+import type { BoardSession, Snapshot } from '../hooks/core/types'
+
+const mem = new Map<string, { value: unknown; version: number }>()
+let ver = 0
+let runs: { stdout: string; exitCode: number } | 'throw' = { stdout: JSON.stringify(agents), exitCode: 0 }
+const toasts: string[] = []
+
+/** In-memory versioned store, process and toast hooks beneath the plugin. */
+function boot(on: any, now = 1000, sessionId = 'me') {
+  const clock = mock.clock(on, { now })
+  mem.clear(); toasts.length = 0
+  runs = { stdout: JSON.stringify(agents), exitCode: 0 }
+  on('store.get', (_$: any, e: any) => {
+    const h = mem.get(e.key)
+    return e.isVersioned ? { value: h?.value, version: h?.version ?? 0 } : { value: h?.value }
+  })
+  on('store.set', (_$: any, e: any) => {
+    const h = mem.get(e.key)
+    if (e.ifVersion !== undefined && (h?.version ?? 0) !== e.ifVersion) {
+      return { value: { isSet: false, version: h?.version ?? 0 } }
+    }
+    const version = ++ver
+    mem.set(e.key, { value: JSON.parse(JSON.stringify(e.value)), version })
+    return { value: e.ifVersion !== undefined ? { isSet: true, version } : undefined }
+  })
+  on('store.delete', (_$: any, e: any) => { mem.delete(e.key); return { value: undefined } })
+  on('store.keys', () => ({ value: [...mem.keys()] }))
+  on('session.id', () => ({ value: sessionId }))
+  on('session.start', (_$: any, e: any) => ({ cwd: e.cwd }))
+  on('ui.toast', (_$: any, e: any) => { toasts.push(e.text); return { value: undefined } })
+  on('process.run', (_$: any, e: any) => {
+    if (e.argv[0] === 'git') return { value: { exitCode: 128, stdout: '', stderr: 'not a repo' } }
+    if (runs === 'throw') throw new Error('ENOENT')
+    return { value: { exitCode: runs.exitCode, stdout: runs.stdout, stderr: '' } }
+  })
+  return clock
+}
+
+/** A bare `$` over the same in-memory store, to call the poller's functions directly. */
+function fakeDollar(now = 1000) {
+  return {
+    store: {
+      get: async (k: string, o?: any) => o?.isVersioned
+        ? { value: mem.get(k)?.value, version: mem.get(k)?.version ?? 0 } : mem.get(k)?.value,
+      set: async (k: string, v: unknown, o?: any) => {
+        const h = mem.get(k)
+        if (o && (h?.version ?? 0) !== o.ifVersion) return { isSet: false, version: h?.version ?? 0 }
+        mem.set(k, { value: JSON.parse(JSON.stringify(v)), version: ++ver })
+        return o ? { isSet: true, version: ver } : undefined
+      },
+      delete: async (k: string) => { mem.delete(k) },
+      keys: async () => [...mem.keys()],
+    },
+    process: { run: async (argv: string[]) => {
+      if (argv[0] === 'git') return { exitCode: 128, stdout: '', stderr: '' }
+      if (runs === 'throw') throw new Error('ENOENT')
+      return { exitCode: runs.exitCode, stdout: runs.stdout, stderr: '' }
+    } },
+    clock: { now: async () => now },
+  }
+}
+
+const get = (k: string) => mem.get(k)?.value
+
+test('only one of two sessions leads; the other takes over after the lease lapses', async (_$, on) => {
+  boot(on)
+  const $ = fakeDollar()
+  expect(await tryLead($, 'a', 1000)).toBe(true)
+  expect(await tryLead($, 'b', 1000)).toBe(false)
+  expect(await tryLead($, 'a', 5000)).toBe(true) // renew
+  expect(get('lease')).toEqual({ owner: 'a', until: 30_000 })
+  expect(await tryLead($, 'b', 29_999)).toBe(false)
+  expect(await tryLead($, 'b', 30_001)).toBe(true)
+  expect(await tryLead($, 'a', 30_002)).toBe(false)
+  expect(get('lease')).toEqual({ owner: 'b', until: 55_001 })
+})
+
+test('pollOnce publishes merged sessions from the fixture', async (_$, on) => {
+  boot(on)
+  const $ = fakeDollar()
+  mem.set('rec:c5e20b94-6a13-4d7f-b8e0-93a2f1d46c57', { version: 1, value: {
+    sessionId: 'c5e20b94-6a13-4d7f-b8e0-93a2f1d46c57', status: 'waiting', waitingFor: 'permission prompt',
+    surface: 'terminal', stateSince: 3500, updatedAt: 3500 } })
+  const snap = await pollOnce($, 9000)
+  expect(snap.at).toBe(9000)
+  expect(snap.error).toBeUndefined()
+  const col = (id: string) => snap.sessions.find(s => s.id === id)?.column
+  expect(snap.sessions.length).toBe(5)
+  expect(col('c5e20b94-6a13-4d7f-b8e0-93a2f1d46c57')).toBe('needs')
+  expect(col('0b8f3d6a-e4c7-41a9-a5d2-7f61c90e8b34')).toBe('needs')
+  expect(col('3f6c1a52-7d0e-4b8a-9c21-5e4a8f10b6d3')).toBe('done')
+  expect(snap.projects['3f6c1a52-7d0e-4b8a-9c21-5e4a8f10b6d3']).toEqual({ key: '/Users/me/code/alpha', label: 'alpha' })
+  expect(get('snapshot')).toEqual(snap)
+})
+
+test('background entries without pid or status are accepted; malformed ones skipped', () => {
+  const out = parseAgents(JSON.stringify([
+    { id: 'x', cwd: '/c', kind: 'background', startedAt: 5, sessionId: 'abc-1', name: 'bg', state: 'blocked' },
+    { cwd: '/c', kind: 'background', startedAt: 5 },
+    'junk', null,
+  ]))
+  expect(out).toEqual([{ cwd: '/c', kind: 'background', startedAt: 5, sessionId: 'abc-1', name: 'bg', state: 'blocked' }])
+})
+
+test('failed refresh keeps the previous sessions and says so', async (_$, on) => {
+  boot(on)
+  const $ = fakeDollar()
+  const first = await pollOnce($, 1000)
+  expect(first.sessions.length).toBe(5)
+  for (const bad of [{ stdout: '', exitCode: 1 }, { stdout: 'not json', exitCode: 0 }, 'throw'] as const) {
+    runs = bad
+    const snap = await pollOnce($, 2000)
+    expect(snap.sessions).toEqual(first.sessions)
+    expect(snap.error).toBe("Couldn't refresh sessions. Retrying.")
+    expect((get('snapshot') as Snapshot).error).toBe("Couldn't refresh sessions. Retrying.")
+  }
+  runs = { stdout: JSON.stringify(agents), exitCode: 0 }
+  expect((await pollOnce($, 3000)).error).toBeUndefined()
+})
+
+const s = (id: string, column: BoardSession['column']): BoardSession =>
+  ({ id, name: id, cwd: '/x', kind: 'interactive', surface: null, column, isUnknown: false, since: 1 })
+const snap = (...sessions: BoardSession[]): Snapshot => ({ at: 1, sessions, projects: {} })
+
+test('needsTransitions reports idle→needs once, not needs→needs', () => {
+  const a = snap(s('1', 'done'), s('2', 'needs'))
+  const b = snap(s('1', 'needs'), s('2', 'needs'))
+  expect(needsTransitions(a, b).map(x => x.id)).toEqual(['1'])
+  expect(needsTransitions(b, b)).toEqual([])
+})
+
+async function waitingSession(on: any) {
+  mem.set('rec:c5e20b94-6a13-4d7f-b8e0-93a2f1d46c57', { version: 1, value: {
+    sessionId: 'c5e20b94-6a13-4d7f-b8e0-93a2f1d46c57', status: 'waiting', waitingFor: 'input needed',
+    waitingDetail: 'Which one?', surface: 'terminal', stateSince: 3500, updatedAt: 3500 } })
+}
+
+test('the leader toasts a new needs-you session exactly once', async ($, on) => {
+  const clock = boot(on, 10_000)
+  await $.session.start({ cwd: '/Users/me/code/x', surface: 'terminal', isInteractive: true })
+  await clock.advance(15_000)
+  expect(get('snapshot')).toBeDefined()
+  expect(toasts).toEqual([]) // first snapshot is a baseline, not news
+  await waitingSession(on)
+  await clock.advance(15_000)
+  expect(toasts).toEqual(['beta refactor needs you: "Which one?"'])
+  await clock.advance(60_000)
+  expect(toasts.length).toBe(1)
+})
+
+test('a session that does not hold the lease neither polls nor toasts', async ($, on) => {
+  const clock = boot(on, 10_000)
+  mem.set('lease', { version: 1, value: { owner: 'someone-else', until: 1_000_000 } })
+  await $.session.start({ cwd: '/Users/me/code/x', surface: 'terminal', isInteractive: true })
+  await waitingSession(on)
+  await clock.advance(60_000)
+  expect(toasts).toEqual([])
+  expect(get('snapshot')).toBeUndefined()
+})
