@@ -1,0 +1,129 @@
+/** Pure core of auto-themes: build the Haiku prompt, parse its reply strictly, score an eval. */
+
+export type ThemeInput = { name: string; project: string; firstPrompt?: string; today: string }
+export type ThemeAnswer = { theme: string; due?: string }
+export type EvalCase = { input: ThemeInput; expectTheme: string; expectDue?: string }
+
+const NAME_MAX = 200
+const FIRST_PROMPT_MAX = 500
+const THEME_MAX = 40
+const THEME_MAX_WORDS = 3
+
+export function buildThemePrompt(input: ThemeInput, themes: string[], rules: string | null): string {
+  const lines = [
+    'Sort a Claude session into a theme, like an epic in Jira, and find its deadline if one is stated.',
+    `Reply with exactly one line of JSON and nothing else: {"theme": "...", "due": "YYYY-MM-DD" | null}`,
+    '',
+    'Existing themes:',
+    ...(themes.length ? themes.map(t => `- ${t}`) : ['(none yet)']),
+    '',
+    `Reuse an existing theme when it fits. Otherwise coin a new one of at most ${THEME_MAX_WORDS} words in sentence case.`,
+    `For "due", resolve relative dates ("Friday", "next week", "by Jan 15") against today; today is ${input.today}. If no deadline is stated, use "due": null.`,
+  ]
+  if (rules && rules.trim()) lines.push('', "User's rules", rules)
+  lines.push('', 'Session:', `Name: ${input.name.slice(0, NAME_MAX)}`, `Project: ${input.project}`)
+  if (input.firstPrompt) lines.push(`First prompt: ${input.firstPrompt.slice(0, FIRST_PROMPT_MAX)}`)
+  return lines.join('\n')
+}
+
+const squash = (s: string) => s.trim().replace(/\s+/g, ' ')
+
+function isRealDate(y: number, m: number, d: number): boolean {
+  if (m < 1 || m > 12 || d < 1) return false
+  const leap = (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0
+  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+  return d <= days[m - 1]
+}
+
+const pad = (n: number, w: number) => String(n).padStart(w, '0')
+
+/** `YYYY-MM-DD` that is a real calendar date, else null. */
+function isoDate(s: unknown): string | null {
+  if (typeof s !== 'string') return null
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s)
+  if (!m) return null
+  return isRealDate(+m[1], +m[2], +m[3]) ? s : null
+}
+
+/** The first balanced-looking `{…}` in the text that parses as a JSON object. */
+function firstJsonObject(text: string): Record<string, unknown> | null {
+  for (let start = text.indexOf('{'); start !== -1; start = text.indexOf('{', start + 1)) {
+    for (let end = text.indexOf('}', start); end !== -1; end = text.indexOf('}', end + 1)) {
+      try {
+        const v = JSON.parse(text.slice(start, end + 1))
+        if (v && typeof v === 'object' && !Array.isArray(v)) return v as Record<string, unknown>
+      } catch { /* try a longer slice */ }
+    }
+  }
+  return null
+}
+
+export function parseThemeReply(text: string, themes: string[], fallback: string): ThemeAnswer {
+  const obj = firstJsonObject(text)
+  if (!obj || typeof obj.theme !== 'string') return { theme: fallback }
+  const cleaned = squash(obj.theme).slice(0, THEME_MAX).trim()
+  if (!cleaned) return { theme: fallback }
+  const key = cleaned.toLowerCase()
+  const existing = themes.find(t => squash(t).toLowerCase() === key)
+  let theme: string
+  if (existing !== undefined) theme = existing
+  else if (cleaned.split(' ').length > THEME_MAX_WORDS) return { theme: fallback }
+  else theme = cleaned.charAt(0).toUpperCase() + cleaned.slice(1)
+  const due = isoDate(obj.due)
+  return due ? { theme, due } : { theme }
+}
+
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
+const MONTH_NAMES = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december']
+
+function monthIndex(word: string): number {
+  const w = word.toLowerCase()
+  const i = MONTH_NAMES.indexOf(w)
+  if (i !== -1) return i + 1
+  if (w.length === 3) return MONTHS.indexOf(w) + 1 // 0 when unknown
+  return 0
+}
+
+/** A typed deadline (`Dec 20`, `20 Dec`, `December 20`, `2026-12-20`) as ISO; month-day forms give the next occurrence on or after `today`. */
+export function parseDeadline(text: string, today: string): string | null {
+  const s = text.trim()
+  if (!s) return null
+  const iso = isoDate(s)
+  if (iso) return iso
+  const m = /^([A-Za-z]+)\s+(\d{1,2})$/.exec(s) ?? /^(\d{1,2})\s+([A-Za-z]+)$/.exec(s)
+  if (!m) return null
+  const [word, num] = /^\d/.test(m[1]) ? [m[2], m[1]] : [m[1], m[2]]
+  const month = monthIndex(word)
+  const day = +num
+  const t = /^(\d{4})-\d{2}-\d{2}$/.exec(today)
+  if (!month || !t) return null
+  for (let y = +t[1]; y <= +t[1] + 8; y++) {
+    if (!isRealDate(y, month, day)) continue
+    const candidate = `${pad(y, 4)}-${pad(month, 2)}-${pad(day, 2)}`
+    if (candidate >= today) return candidate
+  }
+  return null
+}
+
+export function scoreEval(cases: EvalCase[], answers: ThemeAnswer[]): { themeAccuracy: number; dueAccuracy: number; failures: string[] } {
+  let themeOk = 0
+  let dueTotal = 0
+  let dueOk = 0
+  const failures: string[] = []
+  cases.forEach((c, i) => {
+    const a = answers[i] ?? { theme: '' }
+    const themeMatch = a.theme.toLowerCase() === c.expectTheme.toLowerCase()
+    if (themeMatch) themeOk++
+    const dueRelevant = c.expectDue !== undefined || a.due !== undefined
+    const dueMatch = c.expectDue === a.due
+    if (dueRelevant) { dueTotal++; if (dueMatch) dueOk++ }
+    if (!themeMatch || (dueRelevant && !dueMatch)) {
+      failures.push(`#${i + 1} expected ${c.expectTheme} (${c.expectDue ?? 'none'}), got ${a.theme} (${a.due ?? 'none'})`)
+    }
+  })
+  return {
+    themeAccuracy: cases.length ? themeOk / cases.length : 1,
+    dueAccuracy: dueTotal ? dueOk / dueTotal : 1,
+    failures,
+  }
+}
