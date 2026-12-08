@@ -27,6 +27,8 @@ export type Column = 'needs' | 'working' | 'done'
 
 export type BoardSession = {
   id: string
+  /** The desktop app's own id (`local_…`), when a desktop record matches. */
+  localId?: string
   name: string
   cwd: string
   kind: AgentEntry['kind']
@@ -46,4 +48,6 @@ export type Snapshot = {
   /** Project identity per session id. */
   projects: Record<string, { key: string; label: string }>
   error?: string
+  /** Whether the desktop app's session records could be read. */
+  appSource?: 'ok' | 'unavailable'
 }

@@ -2,6 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import { agents } from './fixtures/agents'
 import { needsTransitions, parseAgents } from '../hooks/core/poller'
 import { pollOnce, tryLead } from '../hooks/poller'
+import { appSession } from './fixtures/app-session'
 import type { BoardSession, Snapshot } from '../hooks/core/types'
 
 const mem = new Map<string, { value: unknown; version: number }>()
@@ -61,8 +62,14 @@ function fakeDollar(now = 1000) {
       return { exitCode: runs.exitCode, stdout: runs.stdout, stderr: '' }
     } },
     clock: { now: async () => now },
+    env: { get: async (_: string) => '/Users/me' },
+    fs: appFs,
   }
 }
+
+const APP_DIR = '/Users/me/Library/Application Support/Claude/claude-code-sessions'
+/** No desktop app by default; tests replace members to supply records or fail. */
+const appFs: any = { exists: async () => false }
 
 const get = (k: string) => mem.get(k)?.value
 
@@ -160,4 +167,44 @@ test('a session that does not hold the lease neither polls nor toasts', async ($
   await clock.advance(60_000)
   expect(toasts).toEqual([])
   expect(get('snapshot')).toBeUndefined()
+})
+
+test('pollOnce merges desktop records: running gets localId and title, others are added', async (_$, on) => {
+  boot(on)
+  const $: any = fakeDollar()
+  const files: Record<string, string> = {
+    'a/o/local_1.json': JSON.stringify({ ...appSession, sessionId: 'local_run', cliSessionId: 'c5e20b94-6a13-4d7f-b8e0-93a2f1d46c57', lastActivityAt: 8000 }),
+    'a/o/local_2.json': JSON.stringify({ ...appSession, sessionId: 'local_old', cliSessionId: 'dddd', title: 'Closed one', lastActivityAt: 8000, postTurnSummary: { needs_action: '' } }),
+  }
+  appFs.exists = async () => true
+  appFs.list = async (p: string) => p === APP_DIR ? [{ name: 'a', kind: 'dir' }] : p.endsWith('/a') ? [{ name: 'o', kind: 'dir' }]
+    : Object.keys(files).map(f => ({ name: f.split('/')[2], kind: 'file' }))
+  appFs.read = async (p: string) => files[p.slice(APP_DIR.length + 1)]
+  const snap = await pollOnce($, 9000)
+  expect(snap.appSource).toBe('ok')
+  const run = snap.sessions.find(s => s.id === 'c5e20b94-6a13-4d7f-b8e0-93a2f1d46c57')
+  expect(run).toMatchObject({ localId: 'local_run', name: 'Beta refactor plan', column: 'working' })
+  expect(snap.sessions.find(s => s.id === 'dddd')).toMatchObject({ column: 'done', localId: 'local_old', name: 'Closed one' })
+  expect(snap.sessions.length).toBe(6)
+})
+
+test('pollOnce with a failing app source still publishes the running sessions, marked unavailable', async (_$, on) => {
+  boot(on)
+  const $: any = fakeDollar()
+  appFs.exists = async () => { throw new Error('EPERM') }
+  const snap = await pollOnce($, 9000)
+  expect(snap.appSource).toBe('unavailable')
+  expect(snap.error).toBeUndefined()
+  expect(snap.sessions.length).toBe(5)
+  appFs.exists = async () => false
+})
+
+test('a failed claude agents call keeps its previous sessions even when the app source works', async (_$, on) => {
+  boot(on)
+  const $: any = fakeDollar()
+  const first = await pollOnce($, 1000)
+  runs = { stdout: '', exitCode: 1 }
+  const snap = await pollOnce($, 2000)
+  expect(snap.sessions).toEqual(first.sessions)
+  expect(snap.error).toBe("Couldn't refresh sessions. Retrying.")
 })

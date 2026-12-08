@@ -1,0 +1,123 @@
+import { expect, test } from 'claude-code/testing'
+import { appSession } from './fixtures/app-session'
+import { mergeAppSessions, parseAppSession, type AppSession } from '../hooks/core/app-sessions'
+import { readAppSessions } from '../hooks/app-sessions-io'
+import type { BoardSession } from '../hooks/core/types'
+
+const NOW = 1_790_100_000_000
+const DAY = 24 * 60 * 60 * 1000
+const CLI = 'c5e20b94-6a13-4d7f-b8e0-93a2f1d46c57'
+
+test('parses the scrubbed fixture', () => {
+  expect(parseAppSession(appSession)).toEqual({
+    localId: 'local_4b1e7c92-3a58-4d06-9f1b-62c8e05a7d13', cliSessionId: CLI, title: 'Beta refactor plan',
+    cwd: '/Users/me/code/beta', lastActivityAt: 1_790_000_000_000, lastTurnEdgeAt: 1_789_999_000_000,
+    isArchived: false, needsAction: true,
+  })
+})
+
+test('wrong shapes parse to null', () => {
+  expect(parseAppSession([appSession])).toBeNull()
+  expect(parseAppSession(null)).toBeNull()
+  expect(parseAppSession({ ...appSession, cliSessionId: undefined })).toBeNull()
+  expect(parseAppSession({ ...appSession, sessionId: 'abc' })).toBeNull()
+  expect(parseAppSession({ ...appSession, title: 5 })).toBeNull()
+})
+
+test('needsAction comes from needs_action or an interrupted question; timestamps may be ISO strings', () => {
+  const quiet = { ...appSession, postTurnSummary: { needs_action: '' }, interruptedAwaitingPerson: null }
+  expect(parseAppSession(quiet)?.needsAction).toBe(false)
+  expect(parseAppSession({ ...quiet, postTurnSummary: undefined })?.needsAction).toBe(false)
+  expect(parseAppSession({ ...quiet, interruptedAwaitingPerson: { q: 1 } })?.needsAction).toBe(true)
+  const iso = parseAppSession({ ...quiet, lastActivityAt: '2026-12-08T10:00:00Z', lastTurnEdgeAt: undefined })
+  expect(iso?.lastActivityAt).toBe(Date.parse('2026-12-08T10:00:00Z'))
+  expect(iso?.lastTurnEdgeAt).toBeUndefined()
+})
+
+const board = (over: Partial<BoardSession> = {}): BoardSession =>
+  ({ id: CLI, name: 'beta refactor', cwd: '/Users/me/code/beta', kind: 'interactive', surface: null,
+     column: 'working', isUnknown: false, since: 5, ...over })
+const app = (over: Partial<AppSession> = {}): AppSession =>
+  ({ localId: 'local_x1', cliSessionId: CLI, title: 'Beta refactor plan', cwd: '/Users/me/code/beta',
+     lastActivityAt: NOW - DAY, isArchived: false, needsAction: false, ...over })
+
+test('a running session gains localId and title but keeps its live column', () => {
+  const [s] = mergeAppSessions([board()], [app({ needsAction: true })], NOW)
+  expect(s).toMatchObject({ localId: 'local_x1', name: 'Beta refactor plan', surface: 'desktop', column: 'working' })
+})
+
+test('a known surface is kept; an empty title keeps the live name', () => {
+  const [s] = mergeAppSessions([board({ surface: 'terminal' })], [app({ title: '' })], NOW)
+  expect(s).toMatchObject({ surface: 'terminal', name: 'beta refactor', localId: 'local_x1' })
+})
+
+test('not-running recent sessions are added as done or needs', () => {
+  const out = mergeAppSessions([], [
+    app({ cliSessionId: 'a', localId: 'local_a', lastTurnEdgeAt: NOW - 5 }),
+    app({ cliSessionId: 'b', localId: 'local_b', needsAction: true }),
+  ], NOW)
+  expect(out.map(s => [s.id, s.column, s.since])).toEqual([['a', 'done', NOW - 5], ['b', 'needs', NOW - DAY]])
+  expect(out[0]).toMatchObject({ kind: 'interactive', surface: 'desktop', isUnknown: false, localId: 'local_a', name: 'Beta refactor plan' })
+})
+
+test('archived or over-7-day-old sessions are omitted', () => {
+  const out = mergeAppSessions([], [
+    app({ cliSessionId: 'a', isArchived: true }),
+    app({ cliSessionId: 'b', lastActivityAt: NOW - 8 * DAY }),
+  ], NOW)
+  expect(out).toEqual([])
+})
+
+/** A fake `$` over an in-memory tree: `files` maps absolute path to text, `Error` to make a read throw. */
+function fakeFs(files: Record<string, string | Error>, home: string | undefined = '/Users/me') {
+  const root = `${home}/Library/Application Support/Claude/claude-code-sessions`
+  const kids = (dir: string) => {
+    const pre = dir + '/'
+    const names = new Map<string, 'dir' | 'file'>()
+    for (const p of Object.keys(files)) if (p.startsWith(pre)) {
+      const rest = p.slice(pre.length).split('/')
+      names.set(rest[0], rest.length > 1 ? 'dir' : 'file')
+    }
+    return [...names].map(([name, kind]) => ({ name, kind }))
+  }
+  return {
+    env: { get: async (_: string) => home },
+    fs: {
+      exists: async (p: string) => p === root || kids(p).length > 0,
+      list: async (p: string) => {
+        const k = kids(p)
+        if (!k.length) throw new Error('ENOENT')
+        return k
+      },
+      read: async (p: string) => {
+        const f = files[p]
+        if (f === undefined || f instanceof Error) throw f ?? new Error('ENOENT')
+        return f
+      },
+    },
+    root,
+  }
+}
+
+test('readAppSessions walks account/org folders and skips one bad file', async () => {
+  const $ = fakeFs({})
+  const dir = `${$.root}/acct/org`
+  const mk = fakeFs({
+    [`${dir}/local_good.json`]: JSON.stringify(appSession),
+    [`${dir}/local_bad.json`]: '{not json',
+    [`${dir}/local_unreadable.json`]: new Error('EACCES'),
+    [`${dir}/local_array.json`]: '[]',
+    [`${dir}/notes.txt`]: 'x',
+    [`${$.root}/acct2/org2/local_other.json`]: JSON.stringify({ ...appSession, sessionId: 'local_zz', cliSessionId: 'zz' }),
+  })
+  const out = await readAppSessions(mk)
+  expect(out.isAvailable).toBe(true)
+  expect(out.sessions.map(s => s.cliSessionId).sort()).toEqual([CLI, 'zz'].sort())
+})
+
+test('readAppSessions: no folder is ok and empty; a throwing fs or missing HOME is unavailable', async () => {
+  expect(await readAppSessions({ ...fakeFs({}), fs: { exists: async () => false } })).toEqual({ sessions: [], isAvailable: true })
+  const boom = { ...fakeFs({}), fs: { exists: async () => { throw new Error('EPERM') } } }
+  expect(await readAppSessions(boom)).toEqual({ sessions: [], isAvailable: false })
+  expect(await readAppSessions(fakeFs({}, undefined))).toEqual({ sessions: [], isAvailable: false })
+})

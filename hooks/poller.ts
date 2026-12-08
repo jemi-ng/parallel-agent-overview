@@ -1,6 +1,8 @@
 import type { On } from 'claude-code'
 import { LEASE_MS, REFRESH_ERROR, canLead, needsTransitions, parseAgents, type Lease } from './core/poller'
 import { mergeSessions } from './core/status'
+import { mergeAppSessions } from './core/app-sessions'
+import { readAppSessions } from './app-sessions-io'
 import { projectFor } from './core/group'
 import { waitingText } from './core/format'
 import type { Snapshot } from './core/types'
@@ -54,12 +56,15 @@ export async function pollOnce($: any, now: number): Promise<Snapshot> {
     const run = await $.process.run([...AGENTS_ARGV], { timeoutMs: 10_000 })
     if (run.exitCode !== 0) throw new Error(`exit ${run.exitCode}`)
     const list = parseAgents(run.stdout)
-    const sessions = mergeSessions(list, await readRecords($), now)
+    const live = mergeSessions(list, await readRecords($), now)
+    const app = await readAppSessions($)
+    const sessions = mergeAppSessions(live, app.sessions, now)
     const projects: Snapshot['projects'] = {}
     for (const s of sessions) projects[s.id] = projectFor(s.cwd, await repoRootFor($, s.cwd))
-    snapshot = { at: now, sessions, projects }
+    snapshot = { at: now, sessions, projects, appSource: app.isAvailable ? 'ok' : 'unavailable' }
   } catch {
-    snapshot = { at: now, sessions: prev?.sessions ?? [], projects: prev?.projects ?? {}, error: REFRESH_ERROR }
+    snapshot = { at: now, sessions: prev?.sessions ?? [], projects: prev?.projects ?? {}, error: REFRESH_ERROR,
+      ...(prev?.appSource ? { appSource: prev.appSource } : {}) }
   }
   await $.store.set(SNAPSHOT_KEY, snapshot)
   return snapshot
