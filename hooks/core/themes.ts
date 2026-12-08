@@ -127,3 +127,66 @@ export function scoreEval(cases: EvalCase[], answers: ThemeAnswer[]): { themeAcc
     failures,
   }
 }
+
+/** What `theme:<sessionId>` holds. `fallback` is the project label after a failed answer, tried again until `attempts` reaches 3. */
+export type ThemeEntry = { theme: string; source: 'auto' | 'manual' | 'fallback'; attempts?: number }
+/** What `themeDue:<theme>` holds. A hand-set clear stays as `cleared` so an extracted date can't bring it back. */
+export type ThemeDue = { due: string; source: 'auto' | 'manual' } | { cleared: true; source: 'manual' }
+
+export const MAX_ATTEMPTS = 3
+const SOURCES = ['auto', 'manual', 'fallback']
+
+export function parseThemeEntry(v: unknown): ThemeEntry | null {
+  const o = v as Record<string, unknown> | null
+  if (!o || typeof o !== 'object' || typeof o.theme !== 'string' || !o.theme || !SOURCES.includes(o.source as string)) return null
+  const entry: ThemeEntry = { theme: o.theme, source: o.source as ThemeEntry['source'] }
+  if (typeof o.attempts === 'number') entry.attempts = o.attempts
+  return entry
+}
+
+export function parseThemeDue(v: unknown): ThemeDue | null {
+  const o = v as Record<string, unknown> | null
+  if (!o || typeof o !== 'object') return null
+  if (o.cleared === true) return { cleared: true, source: 'manual' }
+  const due = isoDate(o.due)
+  if (!due || (o.source !== 'auto' && o.source !== 'manual')) return null
+  return { due, source: o.source }
+}
+
+/** The date a theme's deadline stands at, or undefined when none or cleared. */
+export const dueDate = (d: ThemeDue | null | undefined): string | undefined => (d && 'due' in d ? d.due : undefined)
+
+/** No theme yet, or a fallback still worth another try. A hand-set theme is never unthemed. */
+export const isUnthemed = (e: ThemeEntry | null | undefined): boolean =>
+  !e || (e.source === 'fallback' && (e.attempts ?? 0) < MAX_ATTEMPTS)
+
+/**
+ * What to store for an extracted date, or null to leave the deadline as it is:
+ * nothing over a hand-set (or hand-cleared) deadline, and of two extracted dates the sooner.
+ */
+export function autoDue(held: ThemeDue | null, due: string): ThemeDue | null {
+  if (held?.source === 'manual') return null
+  const at = dueDate(held)
+  if (at && at <= due) return null
+  return { due, source: 'auto' }
+}
+
+/** A typed theme name: spaces squashed, at most 40 characters, an existing theme's spelling when only case differs. */
+export function normalizeThemeName(text: string, themes: string[]): string | null {
+  const cleaned = squash(text).slice(0, THEME_MAX).trim()
+  if (!cleaned) return null
+  const key = cleaned.toLowerCase()
+  return themes.find(t => squash(t).toLowerCase() === key) ?? cleaned
+}
+
+/** A skill file's text without its leading YAML frontmatter, trimmed. */
+export function stripFrontmatter(text: string): string {
+  const m = /^---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/.exec(text)
+  return (m ? text.slice(m[0].length) : text).trim()
+}
+
+/** The local calendar date of `now`, `YYYY-MM-DD`. */
+export function localDay(now: number): string {
+  const d = new Date(now)
+  return `${pad(d.getFullYear(), 4)}-${pad(d.getMonth() + 1, 2)}-${pad(d.getDate(), 2)}`
+}

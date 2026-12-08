@@ -9,6 +9,7 @@ const mem = new Map<string, { value: unknown; version: number }>()
 let ver = 0
 let runs: { stdout: string; exitCode: number } | 'throw' = { stdout: JSON.stringify(agents), exitCode: 0 }
 const toasts: string[] = []
+const prompts: string[] = []
 
 /** In-memory versioned store, process and toast hooks beneath the plugin. */
 function boot(on: any, now = 1000, sessionId = 'me') {
@@ -33,6 +34,13 @@ function boot(on: any, now = 1000, sessionId = 'me') {
   on('session.id', () => ({ value: sessionId }))
   on('session.start', (_$: any, e: any) => ({ cwd: e.cwd }))
   on('ui.toast', (_$: any, e: any) => { toasts.push(e.text); return { value: undefined } })
+  prompts.length = 0
+  on('model.complete', (_$: any, e: any) => {
+    prompts.push(e.prompt)
+    return { value: { isAnswered: true, text: '{"theme": "Work", "due": null}', usage: {} } }
+  })
+  // No user rules file on the test machine's behalf.
+  on('fs.exists', (_$: any, e: any, next: any) => (e.path.includes('/.claude/skills/') ? { value: false } : next(e)))
   on('process.run', (_$: any, e: any) => {
     if (e.argv[0] === 'git') return { value: { exitCode: 128, stdout: '', stderr: 'not a repo' } }
     if (runs === 'throw') throw new Error('ENOENT')
@@ -228,4 +236,25 @@ test('the leader prunes snoozes that ended and sessions that are gone', async ($
   await $.session.start({ cwd: '/Users/me/code/x', surface: 'terminal', isInteractive: true })
   await clock.advance(15_000)
   expect(get('prefs')).toEqual({ notify: true, autoOpen: true, grouping: 'project', snoozed: {}, clearedDone: {} })
+})
+
+test('the leader sorts unthemed sessions into themes after a good poll', async ($, on) => {
+  const clock = boot(on, 10_000)
+  await $.session.start({ cwd: '/Users/me/code/x', surface: 'terminal', isInteractive: true })
+  await clock.advance(15_000)
+  await clock.advance(3_000)
+  expect(prompts.length).toBe(5)
+  const themed = [...mem.keys()].filter(k => k.startsWith('theme:'))
+  expect(themed.length).toBe(5)
+  expect(get(themed[0]!)).toEqual({ theme: 'Work', source: 'auto' })
+  await clock.advance(60_000)
+  expect(prompts.length).toBe(5)
+})
+
+test('a session that does not lead classifies nothing', async ($, on) => {
+  const clock = boot(on, 10_000)
+  mem.set('lease', { version: 1, value: { owner: 'someone-else', until: 1_000_000 } })
+  await $.session.start({ cwd: '/Users/me/code/x', surface: 'terminal', isInteractive: true })
+  await clock.advance(60_000)
+  expect(prompts).toEqual([])
 })

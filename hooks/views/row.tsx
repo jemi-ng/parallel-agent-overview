@@ -57,13 +57,48 @@ export type ViewCtx = {
   onOpen: (s: BoardSession) => void
   onSnooze: (s: BoardSession, until: SnoozeFor) => Promise<void> | void
   onUnsnooze: (s: BoardSession) => Promise<void> | void
+  /** The session's theme, or undefined while it is not sorted yet. */
+  themeOf: (s: BoardSession) => string | undefined
+  /** Every theme in use, sorted by name. */
+  themeNames: string[]
+  /** A theme's deadline, or undefined when it has none. */
+  themeDueOf: (theme: string) => string | undefined
+  /** This pane's open editors. */
+  edit: ThemeEdit
+  onPickTheme: (s: BoardSession, value: string) => Promise<void> | void
+  onNewTheme: (s: BoardSession, text: string) => Promise<void> | void
+  onEditDeadline: (theme: string, scope: string) => void
+  onDeadlineText: (text: string) => void
+  onSaveDeadline: (text: string) => Promise<void> | void
+  onCancelDeadline: () => void
+  onClearDeadline: (theme: string) => Promise<void> | void
 }
+
+/** Which session's theme is being typed, and which group label's deadline is being edited. */
+export type ThemeEdit = {
+  newThemeFor: string | null
+  deadline: { theme: string; scope: string } | null
+  deadlineText: string
+  isDeadlineInvalid: boolean
+}
+
+/** Theme select values: `theme:<name>` per theme, so no name can collide with `new` for `New theme…`. */
+export const NEW_THEME = 'new'
+/** Shown as the value of a session not sorted yet; picking it changes nothing. */
+export const UNSORTED_VALUE = 'unsorted'
+export const themeValue = (theme: string): string => `theme:${theme}`
+/** The theme a Theme select value names, or null for `New theme…`. */
+export const themeFromValue = (value: string): string | null => (value.startsWith('theme:') ? value.slice(6) : null)
+export const NOT_SORTED = 'Not sorted yet'
+export const DEADLINE_ERROR = 'Use a date like Dec 20.'
 
 export type RowOpts = {
   /** False where a group label already names the project. */
   isProjectShown?: boolean
   /** Drawn in the snoozed list: Unsnooze instead of the snooze picker. */
   isSnoozed?: boolean
+  /** False where a group label already shows the theme's deadline. */
+  isDueShown?: boolean
 }
 
 export const countOf = (snap: Snapshot, column: Column): number =>
@@ -127,14 +162,51 @@ function detail(c: ViewCtx, s: BoardSession) {
   return <Box paddingLeft={inset}><Text dimColor wrap="truncate-end">{text}</Text></Box>
 }
 
-/** The Snooze picker: hidden until the row is hovered where there is hover, else always shown. */
-function snoozePicker(c: ViewCtx, s: BoardSession) {
-  const { Box, Select } = c.E
-  const isHidden = hasHover(c)
+function snoozeSelect(c: ViewCtx, s: BoardSession) {
+  const { Select } = c.E
+  return <Select key={`snooze-${s.id}`} label="Snooze" options={SNOOZE_OPTIONS}
+    onSelect={(v: string) => c.onSnooze(s, v as SnoozeFor)} />
+}
+
+/** `Theme: <name>`: the themes in use, then `New theme…`. */
+function themeSelect(c: ViewCtx, s: BoardSession) {
+  const { Select } = c.E
+  const current = c.themeOf(s)
+  const options = [
+    ...(current ? [] : [{ value: UNSORTED_VALUE, label: NOT_SORTED }]),
+    ...c.themeNames.map(t => ({ value: themeValue(t), label: t })),
+    { value: NEW_THEME, label: 'New theme…' },
+  ]
+  return <Select key={`theme-${s.id}`} label="Theme" options={options}
+    value={current ? themeValue(current) : UNSORTED_VALUE}
+    onSelect={(v: string) => c.onPickTheme(s, v)} />
+}
+
+/** Typing a new theme for `s`: Enter saves; an empty name leaves the theme as it was. */
+function newThemeInput(c: ViewCtx, s: BoardSession) {
+  const { Box, Input } = c.E
   return (
-    <Box flexShrink={0} display={isHidden ? 'none' : 'flex'} hover={isHidden ? { display: 'flex' } : undefined}>
-      <Select key={`snooze-${s.id}`} label="Snooze" options={SNOOZE_OPTIONS}
-        onSelect={(v: string) => c.onSnooze(s, v as SnoozeFor)} />
+    <Box flexDirection="row" paddingLeft={insetOf(c)}>
+      <Input key={`new-theme-${s.id}`} placeholder="Theme name" autoFocus
+        onSubmit={(v: string) => c.onNewTheme(s, v)} />
+    </Box>
+  )
+}
+
+/** A line of its own, for a surface without hover. */
+function line(c: ViewCtx, el: unknown) {
+  const { Box } = c.E
+  return <Box flexShrink={0} flexDirection="row">{el}</Box>
+}
+
+/** Where there is hover: Snooze and Theme beside the age, hidden until the row is hovered. */
+function hoverPickers(c: ViewCtx, s: BoardSession, isSnoozable: boolean, isTyping: boolean) {
+  const { Box } = c.E
+  if (!isSnoozable && isTyping) return null
+  return (
+    <Box flexShrink={0} flexDirection="row" columnGap={1} display="none" hover={{ display: 'flex' }}>
+      {isSnoozable && snoozeSelect(c, s)}
+      {!isTyping && themeSelect(c, s)}
     </Box>
   )
 }
@@ -148,10 +220,11 @@ export function row(c: ViewCtx, s: BoardSession, cols: number, o: RowOpts = {}) 
   const owner = projectOf(c, s)
   const project = o.isProjectShown !== false && owner.key !== 'none' ? owner.label : ''
   const where = surfaceLabel(s)
-  const due = dueLabel(c.dueOf(s), c.now)
+  const due = o.isDueShown === false ? null : dueLabel(c.dueOf(s), c.now)
   const inset = insetOf(c)
   /** Where there is hover, the picker shows beside the age on hover; elsewhere on a line of its own, so the name keeps its room. */
   const isSnoozable = !o.isSnoozed && s.column === 'needs'
+  const isTyping = c.edit.newThemeFor === s.id
 
   return (
     <Box key={`row-${s.id}`} flexDirection="row" columnGap={1} marginBottom={1}>
@@ -162,7 +235,7 @@ export function row(c: ViewCtx, s: BoardSession, cols: number, o: RowOpts = {}) 
             <Button key={`open-${s.id}`} plain onPress={() => c.onOpen(s)}>{name}</Button>
             {s.isUnknown && <Text dimColor>?</Text>}
           </Box>
-          {isSnoozable && hasHover(c) && snoozePicker(c, s)}
+          {hasHover(c) && hoverPickers(c, s, isSnoozable, isTyping)}
           <Text dimColor>{age}</Text>
         </Box>
         {s.isUnknown && hasHover(c) && (
@@ -178,7 +251,8 @@ export function row(c: ViewCtx, s: BoardSession, cols: number, o: RowOpts = {}) 
             : <Text dimColor wrap="truncate-end">{due.text}</Text>)}
         </Box>}
         {detail(c, s)}
-        {isSnoozable && !hasHover(c) && snoozePicker(c, s)}
+        {isSnoozable && !hasHover(c) && line(c, snoozeSelect(c, s))}
+        {isTyping ? newThemeInput(c, s) : !hasHover(c) && line(c, themeSelect(c, s))}
         {o.isSnoozed && (
           <Box flexDirection="row">
             <Button key={`unsnooze-${s.id}`} plain dimColor onPress={() => c.onUnsnooze(s)}>Unsnooze</Button>
@@ -195,23 +269,81 @@ function groupLabel(c: ViewCtx, label: string) {
   return <Box paddingLeft={insetOf(c) + TILE_WIDTH + 1} marginBottom={1}><Text dimColor>{label}</Text></Box>
 }
 
+/** Set deadline, or Clear deadline when one is set: revealed on hover where there is hover. */
+function deadlineButton(c: ViewCtx, theme: string, scope: string, due: string | undefined) {
+  const { Box, Button } = c.E
+  const isHidden = hasHover(c)
+  return (
+    <Box flexShrink={0} display={isHidden ? 'none' : 'flex'} hover={isHidden ? { display: 'flex' } : undefined}>
+      {due
+        ? <Button key={`clear-deadline:${scope}:${theme}`} plain dimColor onPress={() => c.onClearDeadline(theme)}>Clear deadline</Button>
+        : <Button key={`set-deadline:${scope}:${theme}`} plain dimColor onPress={() => c.onEditDeadline(theme, scope)}>Set deadline</Button>}
+    </Box>
+  )
+}
+
+/** The deadline editor in place of the button: a date, Save and Cancel, and the error under them. */
+function deadlineEditor(c: ViewCtx) {
+  const { Box, Input, Button, Text } = c.E
+  return (
+    <Box flexDirection="column">
+      <Box flexDirection="row" columnGap={1} alignItems="center">
+        <Input key="deadline-input" placeholder="Dec 20" value={c.edit.deadlineText} autoFocus
+          onInput={(v: string) => c.onDeadlineText(v)} onSubmit={(v: string) => c.onSaveDeadline(v)} />
+        <Button key="deadline-save" onPress={() => c.onSaveDeadline(c.edit.deadlineText)}>Save</Button>
+        <Button key="deadline-cancel" plain dimColor onPress={() => c.onCancelDeadline()}>Cancel</Button>
+      </Box>
+      {c.edit.isDeadlineInvalid && <Text>{DEADLINE_ERROR}</Text>}
+    </Box>
+  )
+}
+
+/** A theme's label: its name, its deadline tag (red when due soon), and the deadline controls. */
+function themeLabel(c: ViewCtx, key: string, label: string, scope: string) {
+  const { Box, Text } = c.E
+  const isSorted = key !== UNSORTED_KEY
+  const due = isSorted ? c.themeDueOf(label) : undefined
+  const tag = dueLabel(due, c.now)
+  const isEditing = isSorted && c.edit.deadline?.theme === label && c.edit.deadline.scope === scope
+  return (
+    <Box key={`group-${scope}-${key}`} flexDirection="column" paddingLeft={insetOf(c) + TILE_WIDTH + 1} marginBottom={1}>
+      <Box flexDirection="row" columnGap={2} alignItems="center">
+        <Text dimColor wrap="truncate-end">{label}</Text>
+        {tag && (tag.isSoon
+          ? <Text color="error">{tag.text}</Text>
+          : <Text dimColor>{tag.text}</Text>)}
+        {isSorted && !isEditing && deadlineButton(c, label, scope, due)}
+      </Box>
+      {isEditing && deadlineEditor(c)}
+    </Box>
+  )
+}
+
+const UNSORTED_KEY = 'unsorted'
+
 /**
- * The rows of `column` among `pool`: under Status a flat list in `sortRows` order; under Project one dim
- * label per project, in the order `groupSessions` gives the whole pool, so groups line up across columns.
+ * The rows of `column` among `pool`: under Status a flat list in `sortRows` order; under Project or Theme one
+ * dim label per group, in the order `groupSessions` gives the whole pool, so groups line up across columns.
+ * `scope` tells apart labels drawn more than once in one pane (a column, or Done's Today and Earlier).
  */
-export function groupedRows(c: ViewCtx, pool: BoardSession[], column: Column, cols: number) {
+export function groupedRows(c: ViewCtx, pool: BoardSession[], column: Column, cols: number, scope: string = column) {
   const { Box } = c.E
-  if (c.prefs.grouping !== 'project') {
+  const by = c.prefs.grouping
+  if (by === 'status') {
     return sortRows(pool.filter(s => s.column === column), c.dueOf, c.now).map(s => row(c, s, cols))
   }
-  const groups = groupSessions(pool, 'project', {
+  const groups = groupSessions(pool, by, {
     project: s => projectOf(c, s),
-    theme: s => ({ key: '', label: '', due: c.dueOf(s) }),
+    theme: s => {
+      const t = by === 'theme' ? c.themeOf(s) : undefined
+      return t ? { key: `t:${t}`, label: t, due: c.dueOf(s) }
+        : { key: UNSORTED_KEY, label: NOT_SORTED, due: by === 'theme' ? undefined : c.dueOf(s) }
+    },
   }, c.now)
   return groups.filter(g => g.rows[column].length > 0).map(g => (
     <Box flexDirection="column">
-      {groupLabel(c, g.label)}
-      {g.rows[column].map(s => row(c, s, cols, { isProjectShown: false }))}
+      {by === 'theme' ? themeLabel(c, g.key, g.label, scope) : groupLabel(c, g.label)}
+      {g.rows[column].map(s => row(c, s, cols, by === 'theme' ? { isDueShown: false } : { isProjectShown: false }))}
     </Box>
   ))
 }

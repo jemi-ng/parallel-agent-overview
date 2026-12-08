@@ -7,6 +7,8 @@ import { projectFor } from './core/group'
 import { waitingText } from './core/format'
 import type { Snapshot } from './core/types'
 import { isSnoozed } from './core/prefs'
+import { classifyPending } from './themes'
+import { localDay } from './core/themes'
 import { LEASE_KEY, PANES_PREFIX, SNAPSHOT_KEY, readPrefs, readRecords, readSnapshot, recKey, updatePrefs } from './store'
 
 /** Kept in one place: PATH inside the desktop app may differ from a terminal's. */
@@ -94,7 +96,16 @@ async function notify($: any, prev: Snapshot | null, next: Snapshot, now: number
   }
 }
 
-type Loop = { leading: boolean; lastPoll: number; busy: boolean }
+type Loop = { leading: boolean; lastPoll: number; busy: boolean; isClassifying: boolean }
+
+/** Sort new sessions into themes beside the poll loop, one run at a time, so slow model calls never hold up polling. */
+async function classify($: any, st: Loop, snapshot: Snapshot, now: number): Promise<void> {
+  if (st.isClassifying) return
+  st.isClassifying = true
+  try {
+    await classifyPending($, snapshot, localDay(now))
+  } catch { /* the next poll tries again */ } finally { st.isClassifying = false }
+}
 
 async function renew($: any, st: Loop): Promise<void> {
   try {
@@ -116,6 +127,7 @@ async function tick($: any, st: Loop): Promise<void> {
       await notify($, prev, next, now)
       await prune($, next, now)
       await updatePrefs($, now, p => p) // drop ended snoozes and gone sessions
+      void classify($, st, next, now)
     }
   } catch { /* the next tick retries */ } finally { st.busy = false }
 }
@@ -127,7 +139,7 @@ async function begin($: any, st: Loop): Promise<void> {
 
 /** Every session runs this; one wins the lease and polls, publishes and notifies for the machine. */
 export function registerPoller(on: On): void {
-  const st: Loop = { leading: false, lastPoll: -Infinity, busy: false }
+  const st: Loop = { leading: false, lastPoll: -Infinity, busy: false, isClassifying: false }
   let started = false
 
   // The reporter owns the bare `session.start` hook; a catch-all matcher lets this one coexist.

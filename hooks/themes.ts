@@ -1,0 +1,122 @@
+import { projectFor } from './core/group'
+import {
+  autoDue, buildThemePrompt, isUnthemed, parseThemeDue, parseThemeReply, stripFrontmatter,
+  type ThemeDue, type ThemeEntry,
+} from './core/themes'
+import type { BoardSession, Snapshot } from './core/types'
+import { THEME_DUE_PREFIX, THEME_PREFIX, readThemeState } from './store'
+
+/** At most this many sessions are classified per poll, so a first run over many sessions spreads out. */
+const PER_POLL = 5
+
+const RULES_REL = '.claude/skills/agent-inbox-themes/SKILL.md'
+const RULES_SHOWN = `~/${RULES_REL}`
+const EXAMPLE_REL = 'examples/agent-inbox-themes/SKILL.md'
+
+export const RULES_CREATED = `Created your theme rules at ${RULES_SHOWN}. Edit it, then press Re-theme all.`
+export const RULES_EXIST = `Your theme rules are at ${RULES_SHOWN}.`
+
+/** The rules file's absolute path; `$.fs` does not expand `~`. */
+async function rulesPath($: any): Promise<string> {
+  const home = await $.env.get('HOME')
+  if (typeof home !== 'string' || home === '') throw new Error('no HOME')
+  return `${home}/${RULES_REL}`
+}
+
+/** The person's theme rules without frontmatter, or null when there is no file (or it can't be read). */
+async function readRules($: any): Promise<string | null> {
+  try {
+    const path = await rulesPath($)
+    if (!(await $.fs.exists(path))) return null
+    const text = stripFrontmatter(String(await $.fs.read(path)))
+    return text || null
+  } catch {
+    return null
+  }
+}
+
+/** The model's answer for one session, or null when it failed or could not be parsed. */
+async function ask($: any, prompt: string, themes: string[]): Promise<{ theme: string; due?: string } | null> {
+  try {
+    const r = await $.model.complete({ model: 'haiku', prompt })
+    if (!r?.isAnswered) return null
+    const a = parseThemeReply(String(r.text), themes, '')
+    return a.theme ? a : null
+  } catch {
+    return null
+  }
+}
+
+/** Store an extracted deadline unless one was set or cleared by hand; of two extracted, the sooner stays. */
+async function offerDue($: any, theme: string, due: string): Promise<void> {
+  const key = THEME_DUE_PREFIX + theme
+  const held = (await $.store.get(key, { isVersioned: true })) as { value: unknown; version: number }
+  const next = autoDue(parseThemeDue(held.value), due)
+  if (next) await $.store.set(key, next, { ifVersion: held.version })
+}
+
+async function classifyOne($: any, s: BoardSession, project: string, themes: string[], rules: string | null, today: string) {
+  const key = THEME_PREFIX + s.id
+  const held = (await $.store.get(key, { isVersioned: true })) as { value: ThemeEntry | undefined; version: number }
+  if (held.value && !isUnthemed(held.value)) return
+  const prompt = buildThemePrompt({ name: s.name, project, firstPrompt: s.firstPrompt, today }, themes, rules)
+  const answer = await ask($, prompt, themes)
+  const entry: ThemeEntry = answer
+    ? { theme: answer.theme, source: 'auto' }
+    : { theme: project, source: 'fallback', attempts: (held.value?.attempts ?? 0) + 1 }
+  // A write missed means the theme changed meanwhile (a hand-set one): that one stands.
+  const res = await $.store.set(key, entry, { ifVersion: held.version })
+  if (!res?.isSet) return
+  if (!themes.includes(entry.theme)) themes.push(entry.theme)
+  if (answer?.due) await offerDue($, answer.theme, answer.due)
+}
+
+/**
+ * Sort up to 5 unthemed sessions of the snapshot into themes with Haiku, leader only.
+ * Unthemed: no theme yet, or a fallback tried fewer than 3 times. A hand-set theme is never touched.
+ */
+export async function classifyPending($: any, snapshot: Snapshot, today: string): Promise<void> {
+  const state = await readThemeState($)
+  const pending = snapshot.sessions.filter(s => isUnthemed(state.themes[s.id])).slice(0, PER_POLL)
+  if (pending.length === 0) return
+  const themes = [...new Set(Object.values(state.themes).map(e => e.theme))]
+  const rules = await readRules($)
+  for (const s of pending) {
+    const project = snapshot.projects[s.id]?.label ?? projectFor(s.cwd, null).label
+    try { await classifyOne($, s, project, themes, rules, today) } catch { /* the next poll tries again */ }
+  }
+}
+
+/** Move a session to a theme by hand; this always wins over the classifier. */
+export async function setSessionTheme($: any, sessionId: string, theme: string): Promise<void> {
+  await $.store.set(THEME_PREFIX + sessionId, { theme, source: 'manual' } satisfies ThemeEntry)
+}
+
+/** Set a theme's deadline by hand. */
+export async function setThemeDeadline($: any, theme: string, due: string): Promise<void> {
+  await $.store.set(THEME_DUE_PREFIX + theme, { due, source: 'manual' } satisfies ThemeDue)
+}
+
+/** Clear a theme's deadline by hand; kept as `cleared` so an extracted date can't bring it back. */
+export async function clearThemeDeadline($: any, theme: string): Promise<void> {
+  await $.store.set(THEME_DUE_PREFIX + theme, { cleared: true, source: 'manual' } satisfies ThemeDue)
+}
+
+/** Drop every theme not set by hand, so the classifier sorts those sessions again. */
+export async function rethemeAll($: any): Promise<void> {
+  const state = await readThemeState($)
+  for (const key of (await $.store.keys()) as string[]) {
+    if (!key.startsWith(THEME_PREFIX)) continue
+    if (state.themes[key.slice(THEME_PREFIX.length)]?.source === 'manual') continue
+    await $.store.delete(key)
+  }
+}
+
+/** `/inbox rules`: copy the example rules into place when there are none, never over a file; say where they are. */
+export async function ensureRules($: any): Promise<string> {
+  const path = await rulesPath($)
+  if (await $.fs.exists(path)) return RULES_EXIST
+  const example = String(await $.fs.read(`${$.plugin.root}/${EXAMPLE_REL}`))
+  const res = await $.fs.write(path, example, { ifVersion: 0 })
+  return res?.isSet ? RULES_CREATED : RULES_EXIST
+}

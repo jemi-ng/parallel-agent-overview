@@ -4,7 +4,9 @@ import {
   EMPTY_COPY, type ViewCtx, countOf, errorLine, footers, groupedRows, headingParts, midnightOf, pulse, row,
 } from './row'
 
-export type Grouping = 'status' | 'project'
+import type { Grouping } from '../core/group'
+
+export type { Grouping }
 
 export type InboxOpts = {
   tab: Column
@@ -18,11 +20,16 @@ export type InboxOpts = {
   onToggleAutoOpen: () => Promise<void> | void
   onGroupBy: (grouping: Grouping) => Promise<void> | void
   onClearDone: () => Promise<void> | void
+  onRethemeAll: () => Promise<void> | void
 }
 
 const TABS: readonly Column[] = ['needs', 'working', 'done']
 
-const GROUP_OPTIONS = [{ value: 'status', label: 'Status' }, { value: 'project', label: 'Project' }]
+const GROUP_OPTIONS: readonly { value: Grouping; label: string }[] = [
+  { value: 'status', label: 'Status' },
+  { value: 'theme', label: 'Theme' },
+  { value: 'project', label: 'Project' },
+]
 
 /** Behind the tab strip: a neutral fill. The terminal draws no alpha, so there the selected tab's chrome alone marks it. */
 const STRIP_FILL = 'rgba(127, 127, 127, 0.12)'
@@ -45,9 +52,11 @@ function settings(c: ViewCtx, o: InboxOpts) {
   const { Box, Select, Button } = c.E
   return (
     <Box flexDirection="row" flexWrap="wrap" columnGap={2} alignItems="center" marginBottom={1}>
-      <Select key="group-by" label="Group by" options={GROUP_OPTIONS}
-        value={c.prefs.grouping === 'project' ? 'project' : 'status'}
-        onSelect={(v: string) => o.onGroupBy(v === 'project' ? 'project' : 'status')} />
+      <Select key="group-by" label="Group by" options={GROUP_OPTIONS} value={c.prefs.grouping}
+        onSelect={(v: string) => o.onGroupBy(GROUP_OPTIONS.find(g => g.value === v)?.value ?? 'status')} />
+      {c.prefs.grouping === 'theme' && (
+        <Button key="retheme-all" plain dimColor onPress={o.onRethemeAll}>Re-theme all</Button>
+      )}
       <Button key="toggle-auto-open" plain dimColor onPress={o.onToggleAutoOpen}>
         {`Open in every chat: ${c.prefs.autoOpen ? 'on' : 'off'}`}
       </Button>
@@ -114,7 +123,7 @@ function doneTab(c: ViewCtx, o: InboxOpts) {
   const part = (label: string, pool: BoardSession[]) => pool.length > 0 && (
     <Box flexDirection="column">
       <Box marginBottom={1}><Text dimColor>{label}</Text></Box>
-      {groupedRows(c, pool, 'done', c.cols)}
+      {groupedRows(c, pool, 'done', c.cols, label.toLowerCase())}
     </Box>
   )
   return [

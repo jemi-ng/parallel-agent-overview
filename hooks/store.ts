@@ -1,4 +1,5 @@
 import { parsePrefs, prunePrefs, type Prefs } from './core/prefs'
+import { dueDate, parseThemeDue, parseThemeEntry, type ThemeDue, type ThemeEntry } from './core/themes'
 import type { SessionRecord, Snapshot } from './core/types'
 
 const PREFIX = 'rec:'
@@ -33,15 +34,43 @@ export async function readSnapshot($: any): Promise<Snapshot | null> {
   return v && typeof v === 'object' && Array.isArray(v.sessions) ? v : null
 }
 
-/** Deadlines by session id, from `theme:<sessionId>` entries (written from Milestone 3 on). */
-export async function readDues($: any): Promise<Record<string, string>> {
-  const out: Record<string, string> = {}
+export const THEME_DUE_PREFIX = 'themeDue:'
+
+export type ThemeState = {
+  /** Each session's theme, by session id. */
+  themes: Record<string, ThemeEntry>
+  /** Each theme's deadline entry, by theme name. */
+  dues: Record<string, ThemeDue>
+}
+
+/** Every `theme:<sessionId>` and `themeDue:<theme>` entry, malformed ones skipped. */
+export async function readThemeState($: any): Promise<ThemeState> {
+  const out: ThemeState = { themes: {}, dues: {} }
   for (const key of (await $.store.keys()) as string[]) {
-    if (!key.startsWith(THEME_PREFIX)) continue
-    const v = (await $.store.get(key)) as { due?: unknown } | undefined
-    if (v && typeof v.due === 'string') out[key.slice(THEME_PREFIX.length)] = v.due
+    if (key.startsWith(THEME_PREFIX)) {
+      const e = parseThemeEntry(await $.store.get(key))
+      if (e) out.themes[key.slice(THEME_PREFIX.length)] = e
+    } else if (key.startsWith(THEME_DUE_PREFIX)) {
+      const d = parseThemeDue(await $.store.get(key))
+      if (d) out.dues[key.slice(THEME_DUE_PREFIX.length)] = d
+    }
   }
   return out
+}
+
+/** A session's deadline is its theme's: by session id, sessions without one left out. */
+export function duesOf(state: ThemeState): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const [id, e] of Object.entries(state.themes)) {
+    const due = dueDate(state.dues[e.theme])
+    if (due) out[id] = due
+  }
+  return out
+}
+
+/** Deadlines by session id, resolved through each session's theme. */
+export async function readDues($: any): Promise<Record<string, string>> {
+  return duesOf(await readThemeState($))
 }
 
 const PREFS_TRIES = 5

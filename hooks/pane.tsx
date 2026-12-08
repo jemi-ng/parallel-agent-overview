@@ -2,8 +2,10 @@ import type { On } from 'claude-code'
 import { openTarget } from './core/open'
 import { SNOOZE_2_H, SNOOZE_30_MIN, applyPrefs, needsCount, type Prefs } from './core/prefs'
 import type { BoardSession, Column, Snapshot } from './core/types'
-import { PANES_PREFIX, readDues, readPrefs, readSnapshot, updatePrefs } from './store'
-import type { SnoozeFor, ViewCtx } from './views/row'
+import { PANES_PREFIX, duesOf, readPrefs, readSnapshot, readThemeState, updatePrefs } from './store'
+import { localDay, normalizeThemeName, parseDeadline, dueDate } from './core/themes'
+import { clearThemeDeadline, ensureRules, rethemeAll, setSessionTheme, setThemeDeadline } from './themes'
+import { UNSORTED_VALUE, themeFromValue, type SnoozeFor, type ThemeEdit, type ViewCtx } from './views/row'
 import { inboxView, type Grouping } from './views/inbox'
 import { boardView } from './views/board'
 import { widgetView } from './views/widget'
@@ -22,6 +24,8 @@ type PaneState = {
   isBeating: boolean
   /** What the last refresh saw, to redraw and re-badge only on change. */
   seen: string | null
+  /** The theme and deadline editors open in this pane. */
+  edit: ThemeEdit
 }
 
 const EMPTY: Snapshot = { at: 0, sessions: [], projects: {} }
@@ -35,9 +39,10 @@ async function refresh($: any, st: PaneState): Promise<void> {
   try {
     const snap = await readSnapshot($)
     const prefs = await readPrefs($)
+    const themes = await readThemeState($)
     const n = snap ? needsCount(snap.sessions, prefs, Number(await $.clock.now())) : 0
-    // Prefs too: another pane's snooze or toggle redraws this one.
-    const seen = snap ? JSON.stringify([snap.at, snap.error ?? '', snap.sessions.length, n, prefs]) : 'none'
+    // Prefs and themes too: another pane's snooze, toggle or theme change redraws this one.
+    const seen = snap ? JSON.stringify([snap.at, snap.error ?? '', snap.sessions.length, n, prefs, themes]) : 'none'
     if (seen === st.seen) return
     st.seen = seen
     $.ui.status(n > 0 ? `${n} need you` : undefined)
@@ -86,6 +91,71 @@ async function changePrefs($: any, st: PaneState, change: (p: Prefs, now: number
   $.ui.invalidate('ui.render')
 }
 
+/** After a theme or deadline write: redraw and re-badge here. */
+async function redraw($: any, st: PaneState): Promise<void> {
+  st.seen = null
+  await refresh($, st)
+  $.ui.invalidate('ui.render')
+}
+
+/** A pick in a row's Theme select: a theme moves the session by hand; `New theme…` swaps in the name input. */
+async function pickTheme($: any, st: PaneState, s: BoardSession, value: string): Promise<void> {
+  const theme = themeFromValue(value)
+  if (value === UNSORTED_VALUE) return
+  if (theme === null) {
+    st.edit.newThemeFor = s.id
+    $.ui.invalidate('ui.render')
+    return
+  }
+  try { await setSessionTheme($, s.id, theme) } catch { /* the select shows the stored theme again */ }
+  await redraw($, st)
+}
+
+/** Enter in the new theme input: save the typed name by hand; an empty one just closes the input. */
+async function newTheme($: any, st: PaneState, s: BoardSession, text: string, themes: string[]): Promise<void> {
+  st.edit.newThemeFor = null
+  const name = normalizeThemeName(text, themes)
+  if (name) {
+    try { await setSessionTheme($, s.id, name) } catch { /* the select shows the stored theme again */ }
+  }
+  await redraw($, st)
+}
+
+function editDeadline($: any, st: PaneState, theme: string, scope: string): void {
+  st.edit = { ...st.edit, deadline: { theme, scope }, deadlineText: '', isDeadlineInvalid: false }
+  $.ui.invalidate('ui.render')
+}
+
+function cancelDeadline($: any, st: PaneState): void {
+  st.edit = { ...st.edit, deadline: null, deadlineText: '', isDeadlineInvalid: false }
+  $.ui.invalidate('ui.render')
+}
+
+/** Save or Enter in the deadline editor: a date like `Dec 20` is set by hand, anything else says how to write one. */
+async function saveDeadline($: any, st: PaneState, text: string): Promise<void> {
+  const target = st.edit.deadline
+  if (!target) return
+  const due = parseDeadline(text, localDay(Number(await $.clock.now())))
+  if (!due) {
+    st.edit = { ...st.edit, deadlineText: text, isDeadlineInvalid: true }
+    $.ui.invalidate('ui.render')
+    return
+  }
+  try { await setThemeDeadline($, target.theme, due) } catch { /* the label shows the stored deadline */ }
+  st.edit = { ...st.edit, deadline: null, deadlineText: '', isDeadlineInvalid: false }
+  await redraw($, st)
+}
+
+async function clearDeadline($: any, st: PaneState, theme: string): Promise<void> {
+  try { await clearThemeDeadline($, theme) } catch { /* the label shows the stored deadline */ }
+  await redraw($, st)
+}
+
+async function retheme($: any, st: PaneState): Promise<void> {
+  try { await rethemeAll($) } catch { /* themes stay as they were */ }
+  await redraw($, st)
+}
+
 const snoozeTo = (s: BoardSession, until: SnoozeFor) => (p: Prefs, now: number): Prefs => ({
   ...p,
   snoozed: { ...p.snoozed, [s.id]: {
@@ -132,7 +202,10 @@ async function openSession($: any, s: BoardSession): Promise<void> {
 
 async function draw($: any, e: any, st: PaneState) {
   const snapshot = (await readSnapshot($)) ?? EMPTY
-  const dues = await readDues($)
+  const themes = await readThemeState($)
+  const dues = duesOf(themes)
+  const themeNames = [...new Set(Object.values(themes.themes).map(t => t.theme))]
+    .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }))
   const prefs = await readPrefs($)
   const now = Number(await $.clock.now())
   const { visible, snoozed } = applyPrefs(snapshot.sessions, prefs, now)
@@ -149,6 +222,17 @@ async function draw($: any, e: any, st: PaneState) {
     onOpen: s => { void openSession($, s) },
     onSnooze: (s, until) => changePrefs($, st, snoozeTo(s, until)),
     onUnsnooze: s => changePrefs($, st, unsnooze(s)),
+    themeOf: s => themes.themes[s.id]?.theme,
+    themeNames,
+    themeDueOf: theme => dueDate(themes.dues[theme]),
+    edit: st.edit,
+    onPickTheme: (s, value) => pickTheme($, st, s, value),
+    onNewTheme: (s, text) => newTheme($, st, s, text, themeNames),
+    onEditDeadline: (theme, scope) => editDeadline($, st, theme, scope),
+    onDeadlineText: text => { st.edit.deadlineText = text },
+    onSaveDeadline: text => saveDeadline($, st, text),
+    onCancelDeadline: () => cancelDeadline($, st),
+    onClearDeadline: theme => clearDeadline($, st, theme),
   }
   const placement = e.props?.placement
   if (placement === 'widget') return widgetView(c, () => { void openPane($, false) })
@@ -167,7 +251,17 @@ async function draw($: any, e: any, st: PaneState) {
     onToggleAutoOpen: () => changePrefs($, st, toggleAutoOpen),
     onGroupBy: grouping => changePrefs($, st, groupBy(grouping)),
     onClearDone: () => changePrefs($, st, clearDone(visible.filter(s => s.column === 'done'))),
+    onRethemeAll: () => retheme($, st),
   })
+}
+
+/** `/inbox rules`: put the example theme rules in place if there are none, and say where they are. */
+async function rulesAnswer($: any): Promise<string> {
+  try {
+    return await ensureRules($)
+  } catch {
+    return "Couldn't create your theme rules at ~/.claude/skills/agent-inbox-themes/SKILL.md."
+  }
 }
 
 /** A chat starts: show the inbox as a small widget, unless the person turned that off or it is already open. */
@@ -182,7 +276,10 @@ async function openWidget($: any): Promise<void> {
 
 /** `/inbox`, `/inbox board`, the pane in its three seats, the badge and the pane heartbeat. */
 export function registerPane(on: On): void {
-  const st: PaneState = { tab: null, isSettingsOpen: false, isSnoozedOpen: false, isBeating: false, seen: null }
+  const st: PaneState = {
+    tab: null, isSettingsOpen: false, isSnoozedOpen: false, isBeating: false, seen: null,
+    edit: { newThemeFor: null, deadline: null, deadlineText: '', isDeadlineInvalid: false },
+  }
   let started = false
 
   // The reporter owns the bare `session.start` hook and the poller `{ cwd: /^/ }`.
@@ -194,7 +291,7 @@ export function registerPane(on: On): void {
         await $.command.register({
           name: 'inbox',
           description: 'Show every Claude Code session: needs you, working, done',
-          argumentHint: 'board',
+          argumentHint: 'board | rules',
         })
       } catch { /* the board still draws for a pane opened elsewhere */ }
       $.clock.every(REFRESH_MS, () => { void refresh($, st) })
@@ -206,7 +303,9 @@ export function registerPane(on: On): void {
   })
 
   on('command.run', { command: 'inbox' }, async ($, e) => {
-    await openPane($, (e.args ?? '').trim().toLowerCase() === 'board')
+    const arg = (e.args ?? '').trim().toLowerCase()
+    if (arg === 'rules') return { text: await rulesAnswer($), isTextDisplayOnly: true }
+    await openPane($, arg === 'board')
     return {}
   })
 
