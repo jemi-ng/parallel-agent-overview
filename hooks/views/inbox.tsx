@@ -27,8 +27,8 @@ const TABS: readonly Column[] = ['needs', 'working', 'done']
 
 const GROUP_OPTIONS: readonly { value: Grouping; label: string }[] = [
   { value: 'status', label: 'Status' },
-  { value: 'theme', label: 'Theme' },
-  { value: 'project', label: 'Project' },
+  { value: 'theme', label: 'Section' },
+  { value: 'project', label: 'Folder' },
 ]
 
 /** Behind the tab strip: a neutral fill. The terminal draws no alpha, so there the selected tab's chrome alone marks it. */
@@ -55,7 +55,7 @@ function settings(c: ViewCtx, o: InboxOpts) {
       <Select key="group-by" label="Group by" options={GROUP_OPTIONS} value={c.prefs.grouping}
         onSelect={(v: string) => o.onGroupBy(GROUP_OPTIONS.find(g => g.value === v)?.value ?? 'status')} />
       {c.prefs.grouping === 'theme' && (
-        <Button key="retheme-all" plain dimColor onPress={o.onRethemeAll}>Re-theme all</Button>
+        <Button key="retheme-all" plain dimColor onPress={o.onRethemeAll}>Re-sort all</Button>
       )}
       <Button key="toggle-auto-open" plain dimColor onPress={o.onToggleAutoOpen}>
         {`Open in every chat: ${c.prefs.autoOpen ? 'on' : 'off'}`}

@@ -335,7 +335,7 @@ for (const surface of SURFACES) {
     expect(sel?.type).toBe('Select')
     expect(sel?.props.label).toBe('Group by')
     expect(sel?.props.value).toBe('status')
-    expect((sel?.props.options as any[]).map(o => o.label)).toEqual(['Status', 'Theme', 'Project'])
+    expect((sel?.props.options as any[]).map(o => o.label)).toEqual(['Status', 'Section', 'Folder'])
     await ui.select({ key: 'group-by', value: 'project' })
     expect(prefsIn().grouping).toBe('project')
     await ui.unmount()
@@ -681,8 +681,10 @@ function seedThemes(grouping: 'status' | 'theme' = 'theme') {
   mem.set('themeDue:Infra', { due: '2026-12-20', source: 'manual' })
 }
 
+const SECTION_HINT = 'In an app section. Move it in the sidebar.'
+
 const newThemeValue = async (ui: any, key: string) =>
-  ((await ui.find({ key }))?.props.options as any[]).find(o => o.label === 'New theme…')?.value
+  ((await ui.find({ key }))?.props.options as any[]).find(o => o.label === 'New section…')?.value
 
 for (const surface of SURFACES) {
   test(`every row has a Theme select: current theme, the themes, then New theme… (${surface})`, async ($, on) => {
@@ -692,9 +694,9 @@ for (const surface of SURFACES) {
     await reveal(ui, surface, 'theme-push-fix')
     const sel = await ui.find({ key: 'theme-push-fix' })
     expect(sel?.type).toBe('Select')
-    expect(sel?.props.label).toBe('Theme')
+    expect(sel?.props.label).toBe('Section')
     expect(sel?.props.value).toBe('theme:Job hunt')
-    expect((sel?.props.options as any[]).map(o => o.label)).toEqual(['alpha', 'Infra', 'Job hunt', 'New theme…'])
+    expect((sel?.props.options as any[]).map(o => o.label)).toEqual(['alpha', 'Infra', 'Job hunt', 'New section…'])
     await ui.press({ key: 'tab-working' })
     await reveal(ui, surface, 'theme-docs')
     expect((await ui.find({ key: 'theme-docs' }))?.props.value).toBe('theme:Job hunt')
@@ -725,7 +727,22 @@ for (const surface of SURFACES) {
     const ui: any = await $.ui.mount(pane(surface, 'dock'))
     await reveal(ui, surface, 'theme-push-fix')
     const sel = await ui.find({ key: 'theme-push-fix' })
-    expect((sel?.props.options as any[]).map(o => o.label)).toEqual(['alpha', 'Infra', 'Job hunt', 'YouTube', 'New theme…'])
+    expect((sel?.props.options as any[]).map(o => o.label)).toEqual(['alpha', 'Infra', 'Job hunt', 'YouTube', 'New section…'])
+    await ui.unmount()
+  })
+
+  test(`a row in an app section has no Section picker; desktop says where to change it (${surface})`, async ($, on) => {
+    boot(on)
+    seedThemes('status')
+    mem.set('theme:push-fix', { theme: 'Job hunt', source: 'group' })
+    const ui: any = await $.ui.mount(pane(surface, 'dock'))
+    expect(await ui.find({ key: 'theme-push-fix' })).toBeUndefined()
+    expect(await ui.find({ key: 'pick-theme-push-fix' })).toBeUndefined()
+    const hint = await ui.find({ text: SECTION_HINT })
+    if (surface === 'desktop') expect(hint).toBeDefined()
+    else expect(hint).toBeUndefined()
+    await reveal(ui, surface, 'theme-db-pick')
+    expect((await ui.find({ key: 'theme-db-pick' }))?.type).toBe('Select')
     await ui.unmount()
   })
 
@@ -739,7 +756,7 @@ for (const surface of SURFACES) {
     expect(await ui.find({ key: 'theme-push-fix' })).toBeUndefined()
     const input = await ui.find({ key: 'new-theme-push-fix' })
     expect(input?.type).toBe('Input')
-    expect(input?.props.placeholder).toBe('Theme name')
+    expect(input?.props.placeholder).toBe('Section name')
     await ui.input({ key: 'new-theme-push-fix', text: '  Side   project ' })
     expect(mem.get('theme:push-fix')).toEqual({ theme: 'Side project', source: 'manual' })
     expect(await ui.find({ key: 'new-theme-push-fix' })).toBeUndefined()
@@ -766,7 +783,7 @@ for (const surface of SURFACES) {
     await ui.press({ key: 'toggle-settings' })
     expect((await ui.find({ key: 'group-by' }))?.props.value).toBe('theme')
     const re = await ui.find({ key: 'retheme-all' })
-    expect(re?.text).toBe('Re-theme all')
+    expect(re?.text).toBe('Re-sort all')
     expect(re?.props.plain).toBe(true)
     expect(re?.props.dimColor).toBe(true)
     // Needs you: Job hunt (due soonest) then Infra; the tag sits by the label, not on each row.
@@ -880,7 +897,7 @@ test('/inbox rules creates the rules file from the example once, then only says 
   })
   const path = '/Users/me/.claude/skills/agent-inbox-themes/SKILL.md'
   const first: any = await $.command.run({ command: 'inbox', args: 'rules' } as any)
-  expect(first?.text).toBe('Created your theme rules at ~/.claude/skills/agent-inbox-themes/SKILL.md. Edit it, then press Re-theme all.')
+  expect(first?.text).toBe('Created your sorting rules at ~/.claude/skills/agent-inbox-themes/SKILL.md. Edit it, then press Re-sort all.')
   expect(written).toEqual([{ path, text: 'example rules', ifVersion: 0 }])
   files[path] = 'my own rules'
   const second: any = await $.command.run({ command: 'inbox', args: 'rules' } as any)

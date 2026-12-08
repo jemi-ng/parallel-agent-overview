@@ -236,6 +236,7 @@ async function draw($: any, e: any, st: PaneState) {
     onCancelPick: () => startPick($, st, null, 'theme'),
     onUnsnooze: s => changePrefs($, st, unsnooze(s)),
     themeOf: s => themes.themes[s.id]?.theme,
+    isInAppSection: s => themes.themes[s.id]?.source === 'group',
     themeNames,
     themeDueOf: theme => dueDate(themes.dues[theme]),
     edit: st.edit,

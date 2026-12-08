@@ -215,5 +215,11 @@ Snoozes, cleared ids and settings are saved in `$.store` so they survive restart
 
 - The leader reads the app's sidebar groups from `~/Library/Application Support/Claude/claude_desktop_config.json` (`preferences.epitaxyPrefs['dframe-group-scopes']`: `groups` and `assignments` keyed `code:<localId>`). This is the app's internal shape; anything unexpected means no groups.
 - A chat in a group takes the group as its theme (`source: 'group'`), with no model call, and follows it when moved. A chat that leaves every group is sorted again.
-- A theme picked by hand in the inbox still wins.
+- Superseded the same day: the app section wins, even over a pick made in the inbox. See "Sections" below.
 - Haiku is offered the group names first, and the Theme picker lists them even before any session has them.
+
+## Sections (approved 2026-12-09)
+
+- The user-facing word for a theme is **section**, as in the app's sidebar ("Group and sort"). Group by offers Status, Section, Folder. The row picker is `Section`, with `New section…` and a `Section name` input; `Re-theme all` is `Re-sort all`. Code keeps `theme` internally.
+- A chat in an app section follows the app: no picker on its row. On desktop the row's hover shows `In an app section. Move it in the sidebar.` instead.
+- Chats in no app section (terminal, background, unfiled) get a section from Haiku or from the inbox picker. App section names are offered first.

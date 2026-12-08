@@ -190,11 +190,11 @@ test('a chat in a sidebar group takes that group as its theme, with no model cal
   expect(get('appGroups')).toEqual(['Job hunt', 'YouTube'])
 })
 
-test('a theme picked by hand in the inbox beats the sidebar group', async () => {
+test('the app section wins over one picked by hand in the inbox', async () => {
   const $ = fake()
   put('theme:a', { theme: 'Mine', source: 'manual' })
   await classifyPending($, snap([s('a', { localId: 'local_a' })]), TODAY, GROUPS)
-  expect(get('theme:a')).toEqual({ theme: 'Mine', source: 'manual' })
+  expect(get('theme:a')).toEqual({ theme: 'Job hunt', source: 'group' })
 })
 
 test('moving a chat to another group follows it; leaving every group sorts it again', async () => {
@@ -242,7 +242,7 @@ test('/inbox rules copies the example when missing and never overwrites', async 
   const $ = fake()
   files[EXAMPLE] = '---\nname: agent-inbox-themes\n---\nrules'
   expect(await ensureRules($)).toBe(
-    'Created your theme rules at ~/.claude/skills/agent-inbox-themes/SKILL.md. Edit it, then press Re-theme all.')
+    'Created your sorting rules at ~/.claude/skills/agent-inbox-themes/SKILL.md. Edit it, then press Re-sort all.')
   expect(files[RULES]).toBe(files[EXAMPLE])
   expect(writes).toEqual([{ path: RULES, text: files[EXAMPLE], ifVersion: 0 }])
   files[RULES] = 'mine'

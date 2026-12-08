@@ -14,7 +14,7 @@ const RULES_REL = '.claude/skills/agent-inbox-themes/SKILL.md'
 const RULES_SHOWN = `~/${RULES_REL}`
 const EXAMPLE_REL = 'examples/agent-inbox-themes/SKILL.md'
 
-export const RULES_CREATED = `Created your theme rules at ${RULES_SHOWN}. Edit it, then press Re-theme all.`
+export const RULES_CREATED = `Created your sorting rules at ${RULES_SHOWN}. Edit it, then press Re-sort all.`
 export const RULES_EXIST = `Your theme rules are at ${RULES_SHOWN}.`
 
 /** The rules file's absolute path; `$.fs` does not expand `~`. */
@@ -76,8 +76,8 @@ async function classifyOne($: any, s: BoardSession, project: string, themes: str
 export const APP_GROUPS_KEY = 'appGroups'
 
 /**
- * Mirror the app's sidebar groups: a chat in a group takes it as its theme, and a chat that left
- * every group loses its group theme so it is sorted again. A theme picked by hand in the inbox stays.
+ * Mirror the app's sidebar sections: a chat in one takes it as its theme, even over one picked in the
+ * inbox, since the app decides for its own chats. A chat that left every section is sorted again.
  */
 async function syncGroups($: any, snapshot: Snapshot, groups: AppGroups): Promise<void> {
   const held = await $.store.get(APP_GROUPS_KEY)
@@ -85,7 +85,6 @@ async function syncGroups($: any, snapshot: Snapshot, groups: AppGroups): Promis
   for (const s of snapshot.sessions) {
     const key = THEME_PREFIX + s.id
     const entry = (await $.store.get(key, { isVersioned: true })) as { value: ThemeEntry | undefined; version: number }
-    if (entry.value?.source === 'manual') continue
     const group = s.localId ? groups.byLocalId[s.localId] : undefined
     if (group) {
       if (entry.value?.source === 'group' && entry.value.theme === group) continue
