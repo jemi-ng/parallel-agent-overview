@@ -129,12 +129,12 @@ export function scoreEval(cases: EvalCase[], answers: ThemeAnswer[]): { themeAcc
 }
 
 /** What `theme:<sessionId>` holds. `fallback` is the project label after a failed answer, tried again until `attempts` reaches 3. */
-export type ThemeEntry = { theme: string; source: 'auto' | 'manual' | 'fallback'; attempts?: number }
+export type ThemeEntry = { theme: string; source: 'auto' | 'manual' | 'fallback' | 'group'; attempts?: number }
 /** What `themeDue:<theme>` holds. A hand-set clear stays as `cleared` so an extracted date can't bring it back. */
 export type ThemeDue = { due: string; source: 'auto' | 'manual' } | { cleared: true; source: 'manual' }
 
 export const MAX_ATTEMPTS = 3
-const SOURCES = ['auto', 'manual', 'fallback']
+const SOURCES = ['auto', 'manual', 'fallback', 'group']
 
 export function parseThemeEntry(v: unknown): ThemeEntry | null {
   const o = v as Record<string, unknown> | null

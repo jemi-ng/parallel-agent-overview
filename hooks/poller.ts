@@ -2,7 +2,7 @@ import type { On } from 'claude-code'
 import { LEASE_CODE, LEASE_MS, REFRESH_ERROR, canLead, needsTransitions, parseAgents, type Lease } from './core/poller'
 import { mergeSessions } from './core/status'
 import { mergeAppSessions } from './core/app-sessions'
-import { readAppSessions } from './app-sessions-io'
+import { readAppGroups, readAppSessions } from './app-sessions-io'
 import { projectFor } from './core/group'
 import { waitingText } from './core/format'
 import type { Snapshot } from './core/types'
@@ -103,7 +103,7 @@ async function classify($: any, st: Loop, snapshot: Snapshot, now: number): Prom
   if (st.isClassifying) return
   st.isClassifying = true
   try {
-    await classifyPending($, snapshot, localDay(now))
+    await classifyPending($, snapshot, localDay(now), await readAppGroups($))
   } catch { /* the next poll tries again */ } finally { st.isClassifying = false }
 }
 

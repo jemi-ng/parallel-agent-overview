@@ -1,3 +1,4 @@
+import { NO_GROUPS, type AppGroups } from './core/app-groups'
 import { projectFor } from './core/group'
 import {
   autoDue, buildThemePrompt, isUnthemed, parseThemeDue, parseThemeReply, stripFrontmatter,
@@ -71,15 +72,41 @@ async function classifyOne($: any, s: BoardSession, project: string, themes: str
   if (answer?.due) await offerDue($, answer.theme, answer.due)
 }
 
+/** Where the sidebar group names are kept for the pane's Theme picker. */
+export const APP_GROUPS_KEY = 'appGroups'
+
 /**
- * Sort up to 5 unthemed sessions of the snapshot into themes with Haiku, leader only.
- * Unthemed: no theme yet, or a fallback tried fewer than 3 times. A hand-set theme is never touched.
+ * Mirror the app's sidebar groups: a chat in a group takes it as its theme, and a chat that left
+ * every group loses its group theme so it is sorted again. A theme picked by hand in the inbox stays.
  */
-export async function classifyPending($: any, snapshot: Snapshot, today: string): Promise<void> {
+async function syncGroups($: any, snapshot: Snapshot, groups: AppGroups): Promise<void> {
+  const held = await $.store.get(APP_GROUPS_KEY)
+  if (JSON.stringify(held ?? []) !== JSON.stringify(groups.names)) await $.store.set(APP_GROUPS_KEY, groups.names)
+  for (const s of snapshot.sessions) {
+    const key = THEME_PREFIX + s.id
+    const entry = (await $.store.get(key, { isVersioned: true })) as { value: ThemeEntry | undefined; version: number }
+    if (entry.value?.source === 'manual') continue
+    const group = s.localId ? groups.byLocalId[s.localId] : undefined
+    if (group) {
+      if (entry.value?.source === 'group' && entry.value.theme === group) continue
+      await $.store.set(key, { theme: group, source: 'group' } satisfies ThemeEntry, { ifVersion: entry.version })
+    } else if (entry.value?.source === 'group') {
+      await $.store.delete(key)
+    }
+  }
+}
+
+/**
+ * Sort sessions into themes, leader only. Chats in a sidebar group take the group; then up to 5
+ * unthemed others go to Haiku, offered the group names first. Unthemed: no theme yet, or a fallback
+ * tried fewer than 3 times. A hand-set theme is never touched.
+ */
+export async function classifyPending($: any, snapshot: Snapshot, today: string, groups: AppGroups = NO_GROUPS): Promise<void> {
+  try { await syncGroups($, snapshot, groups) } catch { /* the model still sorts the rest */ }
   const state = await readThemeState($)
   const pending = snapshot.sessions.filter(s => isUnthemed(state.themes[s.id])).slice(0, PER_POLL)
   if (pending.length === 0) return
-  const themes = [...new Set(Object.values(state.themes).map(e => e.theme))]
+  const themes = [...new Set([...groups.names, ...Object.values(state.themes).map(e => e.theme)])]
   const rules = await readRules($)
   for (const s of pending) {
     const project = snapshot.projects[s.id]?.label ?? projectFor(s.cwd, null).label

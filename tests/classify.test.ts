@@ -178,6 +178,46 @@ test('a theme set by hand while the model answers is kept', async () => {
   expect(get('theme:a')).toEqual({ theme: 'Mine', source: 'manual' })
 })
 
+const GROUPS = { names: ['Job hunt', 'YouTube'], byLocalId: { local_a: 'Job hunt', local_b: 'YouTube' } }
+
+test('a chat in a sidebar group takes that group as its theme, with no model call', async () => {
+  const $ = fake()
+  put('theme:b', { theme: 'Old', source: 'auto' })
+  await classifyPending($, snap([s('a', { localId: 'local_a' }), s('b', { localId: 'local_b' })]), TODAY, GROUPS)
+  expect(prompts).toEqual([])
+  expect(get('theme:a')).toEqual({ theme: 'Job hunt', source: 'group' })
+  expect(get('theme:b')).toEqual({ theme: 'YouTube', source: 'group' })
+  expect(get('appGroups')).toEqual(['Job hunt', 'YouTube'])
+})
+
+test('a theme picked by hand in the inbox beats the sidebar group', async () => {
+  const $ = fake()
+  put('theme:a', { theme: 'Mine', source: 'manual' })
+  await classifyPending($, snap([s('a', { localId: 'local_a' })]), TODAY, GROUPS)
+  expect(get('theme:a')).toEqual({ theme: 'Mine', source: 'manual' })
+})
+
+test('moving a chat to another group follows it; leaving every group sorts it again', async () => {
+  const $ = fake()
+  put('theme:a', { theme: 'YouTube', source: 'group' })
+  put('theme:c', { theme: 'YouTube', source: 'group' })
+  replies = [{ isAnswered: true, text: '{"theme": "YouTube", "due": null}' }]
+  await classifyPending($, snap([s('a', { localId: 'local_a' }), s('c', { localId: 'local_c' })]), TODAY, GROUPS)
+  expect(get('theme:a')).toEqual({ theme: 'Job hunt', source: 'group' })
+  expect(get('theme:c')).toEqual({ theme: 'YouTube', source: 'auto' })
+})
+
+test('ungrouped chats are offered the sidebar group names first', async () => {
+  const $ = fake()
+  put('theme:z', { theme: 'Infra', source: 'auto' })
+  await classifyPending($, snap([s('d')]), TODAY, GROUPS)
+  expect(prompts.length).toBe(1)
+  const at = (t: string) => prompts[0]!.indexOf(`- ${t}`)
+  expect(at('Job hunt')).toBeGreaterThan(-1)
+  expect(at('Job hunt')).toBeLessThan(at('YouTube'))
+  expect(at('YouTube')).toBeLessThan(at('Infra'))
+})
+
 test('readDues gives each session its theme deadline; a cleared one gives none', async () => {
   const $ = fake()
   put('theme:a', { theme: 'Job hunt', source: 'auto' })

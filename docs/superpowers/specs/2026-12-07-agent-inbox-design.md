@@ -210,3 +210,10 @@ Snoozes, cleared ids and settings are saved in `$.store` so they survive restart
 - Opened via `/inbox` + status-line badge.
 - Subagents excluded; only real sessions get cards.
 - Badge and notifications work with no pane open, via one elected poller per machine.
+
+## Sidebar groups as themes (approved 2026-12-09)
+
+- The leader reads the app's sidebar groups from `~/Library/Application Support/Claude/claude_desktop_config.json` (`preferences.epitaxyPrefs['dframe-group-scopes']`: `groups` and `assignments` keyed `code:<localId>`). This is the app's internal shape; anything unexpected means no groups.
+- A chat in a group takes the group as its theme (`source: 'group'`), with no model call, and follows it when moved. A chat that leaves every group is sorted again.
+- A theme picked by hand in the inbox still wins.
+- Haiku is offered the group names first, and the Theme picker lists them even before any session has them.

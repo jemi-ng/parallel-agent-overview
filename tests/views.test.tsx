@@ -677,6 +677,16 @@ for (const surface of SURFACES) {
     await ui.unmount()
   })
 
+  test(`the Theme select also offers sidebar groups no session has yet (${surface})`, async ($, on) => {
+    boot(on)
+    seedThemes('status')
+    mem.set('appGroups', ['YouTube', 'Job hunt'])
+    const ui: any = await $.ui.mount(pane(surface, 'dock'))
+    const sel = await ui.find({ key: 'theme-push-fix' })
+    expect((sel?.props.options as any[]).map(o => o.label)).toEqual(['alpha', 'Infra', 'Job hunt', 'YouTube', 'New theme…'])
+    await ui.unmount()
+  })
+
   test(`New theme… swaps in a Theme name input; Enter saves it by hand (${surface})`, async ($, on) => {
     boot(on)
     seedThemes('status')

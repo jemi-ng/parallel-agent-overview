@@ -1,3 +1,4 @@
+import { NO_GROUPS, parseAppGroups, type AppGroups } from './core/app-groups'
 import { parseAppSession, type AppSession } from './core/app-sessions'
 
 /**
@@ -34,5 +35,18 @@ export async function readAppSessions($: any): Promise<{ sessions: AppSession[];
     return { sessions, isAvailable: true }
   } catch {
     return { sessions: [], isAvailable: false }
+  }
+}
+
+/** The app's sidebar groups, read from its config file; none when it is missing or unreadable. */
+export async function readAppGroups($: any): Promise<AppGroups> {
+  try {
+    const home = await $.env.get('HOME')
+    if (typeof home !== 'string' || home === '') return NO_GROUPS
+    const path = `${home}/Library/Application Support/Claude/claude_desktop_config.json`
+    if (!(await $.fs.exists(path))) return NO_GROUPS
+    return parseAppGroups(JSON.parse(String(await $.fs.read(path))))
+  } catch {
+    return NO_GROUPS
   }
 }

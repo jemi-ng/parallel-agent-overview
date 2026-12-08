@@ -4,7 +4,7 @@ import { SNOOZE_2_H, SNOOZE_30_MIN, applyPrefs, needsCount, type Prefs } from '.
 import type { BoardSession, Column, Snapshot } from './core/types'
 import { PANES_PREFIX, duesOf, readPrefs, readSnapshot, readThemeState, updatePrefs } from './store'
 import { localDay, normalizeThemeName, parseDeadline, dueDate } from './core/themes'
-import { clearThemeDeadline, ensureRules, rethemeAll, setSessionTheme, setThemeDeadline } from './themes'
+import { APP_GROUPS_KEY, clearThemeDeadline, ensureRules, rethemeAll, setSessionTheme, setThemeDeadline } from './themes'
 import { UNSORTED_VALUE, themeFromValue, type SnoozeFor, type ThemeEdit, type ViewCtx } from './views/row'
 import { inboxView, type Grouping } from './views/inbox'
 import { boardView } from './views/board'
@@ -204,7 +204,11 @@ async function draw($: any, e: any, st: PaneState) {
   const snapshot = (await readSnapshot($)) ?? EMPTY
   const themes = await readThemeState($)
   const dues = duesOf(themes)
-  const themeNames = [...new Set(Object.values(themes.themes).map(t => t.theme))]
+  const groupNames = await $.store.get(APP_GROUPS_KEY)
+  const themeNames = [...new Set([
+    ...Object.values(themes.themes).map(t => t.theme),
+    ...(Array.isArray(groupNames) ? groupNames.filter((g): g is string => typeof g === 'string' && g !== '') : []),
+  ])]
     .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }))
   const prefs = await readPrefs($)
   const now = Number(await $.clock.now())
