@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 import { agents } from './fixtures/agents'
-import { needsTransitions, parseAgents } from '../hooks/core/poller'
+import { LEASE_CODE, needsTransitions, parseAgents } from '../hooks/core/poller'
 import { pollOnce, tryLead } from '../hooks/poller'
 import { appSession } from './fixtures/app-session'
 import type { BoardSession, Snapshot } from '../hooks/core/types'
@@ -87,11 +87,11 @@ test('only one of two sessions leads; the other takes over after the lease lapse
   expect(await tryLead($, 'a', 1000)).toBe(true)
   expect(await tryLead($, 'b', 1000)).toBe(false)
   expect(await tryLead($, 'a', 5000)).toBe(true) // renew
-  expect(get('lease')).toEqual({ owner: 'a', until: 30_000 })
+  expect(get('lease')).toEqual({ owner: 'a', until: 30_000, code: LEASE_CODE })
   expect(await tryLead($, 'b', 29_999)).toBe(false)
   expect(await tryLead($, 'b', 30_001)).toBe(true)
   expect(await tryLead($, 'a', 30_002)).toBe(false)
-  expect(get('lease')).toEqual({ owner: 'b', until: 55_001 })
+  expect(get('lease')).toEqual({ owner: 'b', until: 55_001, code: LEASE_CODE })
 })
 
 test('pollOnce publishes merged sessions from the fixture', async (_$, on) => {
@@ -167,9 +167,19 @@ test('the leader toasts a new needs-you session exactly once', async ($, on) => 
   expect(toasts.length).toBe(1)
 })
 
+test('a session on newer code takes the lease from a leader on older code, but not the other way', async (_$, on) => {
+  boot(on)
+  const $ = fakeDollar()
+  mem.set('lease', { version: 1, value: { owner: 'old', until: 1_000_000 } }) // written by code before LEASE_CODE existed
+  expect(await tryLead($, 'new', 1000)).toBe(true)
+  expect(get('lease')).toEqual({ owner: 'new', until: 26_000, code: LEASE_CODE })
+  mem.set('lease', { version: 9, value: { owner: 'future', until: 1_000_000, code: LEASE_CODE + 1 } })
+  expect(await tryLead($, 'new', 2000)).toBe(false)
+})
+
 test('a session that does not hold the lease neither polls nor toasts', async ($, on) => {
   const clock = boot(on, 10_000)
-  mem.set('lease', { version: 1, value: { owner: 'someone-else', until: 1_000_000 } })
+  mem.set('lease', { version: 1, value: { owner: 'someone-else', until: 1_000_000, code: LEASE_CODE } })
   await $.session.start({ cwd: '/Users/me/code/x', surface: 'terminal', isInteractive: true })
   await waitingSession(on)
   await clock.advance(60_000)
@@ -253,7 +263,7 @@ test('the leader sorts unthemed sessions into themes after a good poll', async (
 
 test('a session that does not lead classifies nothing', async ($, on) => {
   const clock = boot(on, 10_000)
-  mem.set('lease', { version: 1, value: { owner: 'someone-else', until: 1_000_000 } })
+  mem.set('lease', { version: 1, value: { owner: 'someone-else', until: 1_000_000, code: LEASE_CODE } })
   await $.session.start({ cwd: '/Users/me/code/x', surface: 'terminal', isInteractive: true })
   await clock.advance(60_000)
   expect(prompts).toEqual([])

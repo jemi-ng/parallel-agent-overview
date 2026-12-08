@@ -1,5 +1,5 @@
 import type { On } from 'claude-code'
-import { LEASE_MS, REFRESH_ERROR, canLead, needsTransitions, parseAgents, type Lease } from './core/poller'
+import { LEASE_CODE, LEASE_MS, REFRESH_ERROR, canLead, needsTransitions, parseAgents, type Lease } from './core/poller'
 import { mergeSessions } from './core/status'
 import { mergeAppSessions } from './core/app-sessions'
 import { readAppSessions } from './app-sessions-io'
@@ -41,7 +41,7 @@ async function repoRootFor($: any, cwd: string): Promise<string | null> {
 export async function tryLead($: any, me: string, now: number): Promise<boolean> {
   const held = (await $.store.get(LEASE_KEY, { isVersioned: true })) as { value: Lease | undefined; version: number }
   if (!canLead(held.value, me, now)) return false
-  const lease: Lease = { owner: me, until: now + LEASE_MS }
+  const lease: Lease = { owner: me, until: now + LEASE_MS, code: LEASE_CODE }
   const res = await $.store.set(LEASE_KEY, lease, { ifVersion: held.version })
   return !!res?.isSet
 }

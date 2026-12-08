@@ -3,11 +3,18 @@ import type { AgentEntry, BoardSession, Snapshot } from './types'
 export const LEASE_MS = 25_000
 export const REFRESH_ERROR = "Couldn't refresh sessions. Retrying."
 
-export type Lease = { owner: string; until: number }
+/**
+ * The poller's code generation. Bump it when the leader's work changes (as when themes arrived),
+ * so an open chat still running older code hands the lease to one that has reloaded.
+ */
+export const LEASE_CODE = 2
 
-/** May `me` take or renew the lease right now? */
+export type Lease = { owner: string; until: number; code?: number }
+
+/** May `me` take or renew the lease right now? A leader on older code gives way at once. */
 export function canLead(lease: Lease | undefined, me: string, now: number): boolean {
   if (!lease || typeof lease !== 'object') return true
+  if ((lease.code ?? 1) < LEASE_CODE) return true
   return lease.owner === me || !(lease.until >= now)
 }
 
