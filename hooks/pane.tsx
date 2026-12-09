@@ -428,7 +428,7 @@ export function registerPane(on: On): void {
         await $.command.register({
           name: 'inbox',
           description: 'Show every Claude Code session: needs you, working, done',
-          argumentHint: 'board | rules | eval',
+          argumentHint: 'board | demo | rules | eval',
         })
       } catch { /* the board still draws for a pane opened elsewhere */ }
       $.clock.every(REFRESH_MS, () => { void refresh($, st) })

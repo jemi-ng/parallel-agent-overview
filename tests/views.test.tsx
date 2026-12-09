@@ -11,6 +11,8 @@ const mem = new Map<string, unknown>()
 /** Versions of keys written through the store; a key seeded straight into `mem` stands at 1. */
 const vers = new Map<string, number>()
 const statuses: (string | undefined)[] = []
+/** Every command.register call, in order. */
+const registered: any[] = []
 const opens: any[] = []
 let runner: (argv: readonly string[]) => { exitCode: number; stdout: string; stderr: string } =
   () => ({ exitCode: 1, stdout: '', stderr: '' })
@@ -20,7 +22,7 @@ let panes: { id: string; title: string; isShown: boolean; isFocused: boolean; is
 function boot(on: any, seed: Snapshot | null = snapshot) {
   const clock = mock.clock(on, { now: NOW })
   runner = () => ({ exitCode: 1, stdout: '', stderr: '' })
-  mem.clear(); statuses.length = 0; opens.length = 0; panes = []
+  mem.clear(); statuses.length = 0; registered.length = 0; opens.length = 0; panes = []
   mem.set('lease', { owner: 'someone-else', until: NOW + 10_000_000 })
   if (seed) mem.set('snapshot', JSON.parse(JSON.stringify(seed)))
   vers.clear()
@@ -45,7 +47,7 @@ function boot(on: any, seed: Snapshot | null = snapshot) {
   on('store.keys', () => ({ value: [...mem.keys()] }))
   on('session.id', () => ({ value: 'me' }))
   on('session.start', (_$: any, e: any) => ({ cwd: e.cwd }))
-  on('command.register', (_$: any, e: any) => ({ value: { command: e.name } }))
+  on('command.register', (_$: any, e: any) => { registered.push(e); return { value: { command: e.name } } })
   on('ui.open', (_$: any, e: any) => { opens.push(e); return { value: { isPlaced: true } } })
   on('ui.close', (_$: any, e: any) => { opens.push({ id: e.id, closed: true }); return { value: undefined } })
   on('ui.status', (_$: any, e: any) => { statuses.push(e.text); return { value: undefined } })
@@ -657,6 +659,12 @@ test('/inbox demo swaps in made-up sessions with a demo line; again goes back; p
   expect(await ui2.find({ text: DEMO_LINE })).toBeUndefined()
   expect(await ui2.find({ text: 'Fix the push hook' })).toBeDefined()
   await ui2.unmount()
+})
+
+test('/inbox registers with a hint naming every argument, demo included', async ($, on) => {
+  boot(on)
+  await $.session.start({ cwd: '/Users/me/code/x', surface: 'desktop', isInteractive: true })
+  expect(registered.find(r => r.name === 'inbox')?.argumentHint).toBe('board | demo | rules | eval')
 })
 
 test('in demo, the bell and settings change this chat only and save nothing', async ($, on) => {
