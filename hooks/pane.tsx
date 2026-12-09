@@ -36,6 +36,8 @@ type PaneState = {
   demoDues: Record<string, ThemeDue>
 }
 
+/** Wide enough for three columns: the app's expand button widens the dock rather than seating it full. */
+const BOARD_MIN_COLS = 100
 const EMPTY: Snapshot = { at: 0, sessions: [], projects: {} }
 
 async function openPane($: any, isFull: boolean): Promise<void> {
@@ -364,7 +366,7 @@ async function draw($: any, e: any, st: PaneState) {
   }
   const placement = e.props?.placement
   if (placement === 'widget') return widgetView(c, () => openPane($, false))
-  if (placement === 'full') return boardView(c)
+  if (placement === 'full' || c.cols >= BOARD_MIN_COLS) return boardView(c)
   // The pane opens on Needs you if anything waits, else Working; from then on the tab is the person's.
   if (st.tab === null && !c.isEmpty) st.tab = visible.some(s => s.column === 'needs') ? 'needs' : 'working'
   return inboxView(c, {

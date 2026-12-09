@@ -463,6 +463,17 @@ test('terminal shows the unknown copy as a footer line; desktop hides it until h
   await desk.unmount()
 })
 
+test('a dock widened past 100 columns (the app\'s expand button) draws the board; a narrow one the tabs', async ($, on) => {
+  boot(on)
+  const wide: any = await $.ui.mount(pane('desktop', 'dock', 140))
+  expect(await wide.find({ key: 'board-col-needs' })).toBeDefined()
+  expect(await wide.find({ key: 'tab-needs' })).toBeUndefined()
+  await wide.unmount()
+  const narrow: any = await $.ui.mount(pane('desktop', 'dock', 60))
+  expect(await narrow.find({ key: 'board-col-needs' })).toBeUndefined()
+  await narrow.unmount()
+})
+
 test('the board splits the width equally between its three columns', async ($, on) => {
   boot(on)
   const ui: any = await $.ui.mount(pane('desktop', 'full', 120))
