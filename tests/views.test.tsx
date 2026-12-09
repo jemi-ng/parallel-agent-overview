@@ -461,6 +461,15 @@ test('terminal shows the unknown copy as a footer line; desktop hides it until h
   await desk.unmount()
 })
 
+test('the board splits the width equally between its three columns', async ($, on) => {
+  boot(on)
+  const ui: any = await $.ui.mount(pane('desktop', 'full', 120))
+  const drawn = await ui.drawn()
+  const grows = ['needs', 'working', 'done'].map(col => byKey(drawn, `board-col-${col}`)?.props.flexGrow)
+  expect(grows).toEqual([1, 1, 1])
+  await ui.unmount()
+})
+
 test('the board and widget leave snoozed sessions out', async ($, on) => {
   boot(on)
   mem.set('prefs', { snoozed: { 'push-fix': { until: 'change', column: 'needs' } } })
