@@ -40,7 +40,7 @@ In the desktop app, where `/plugin` doesn't run: click **+** next to the prompt 
 
 - **The widget.** Each new chat opens a small Agent inbox widget with the counts, like `2 need you, 3 working`. Click it to open the inbox. Turn this off with **Open in every chat** in settings.
 - **`/inbox`** opens the inbox beside the chat. It opens on the Needs you tab if anything is waiting, else on Working.
-- **`/inbox board`** opens the board: the same sessions in three columns across the whole window. **Open board** in the inbox does the same.
+- **`/inbox board`** opens the board: the same sessions in three columns across the whole window. The expand button in the inbox's title bar does the same.
 - **The status line** shows `N need you` while anything is waiting.
 - **Click a session's name** to jump to it. Desktop sessions switch the app's main window to that chat. Terminal and background sessions can't be switched to, so the inbox copies `claude --resume <id>` and shows `Copied resume command`.
 
@@ -57,10 +57,6 @@ Hover a row to snooze it (`30 min`, `2 h`, `Until it changes`) or move it to ano
      Needs you widest, rows grouped under section labels, one section with a red "due in 2 days" tag.
      Made-up sessions only. -->
 > Screenshot to come: the board, three columns grouped by section (`docs/screenshots/board.png`).
-
-<!-- SCREENSHOT: docs/screenshots/widget.png
-     The minimized widget in a chat, reading "2 need you, 3 working". -->
-> Screenshot to come: the widget in a chat (`docs/screenshots/widget.png`).
 
 ## How it works
 
@@ -146,12 +142,10 @@ Without rules, Haiku missed two ambiguous cases. It filed "How long do I boil an
 | `/inbox rules` | Create your sorting rules from the example, or say where they are |
 | `/inbox eval` | Run the section eval (40 Haiku calls) |
 | `/inbox demo` | Show made-up sessions in this chat, for a tour or screenshots; again to go back. Section and deadline changes apply in that chat only; nothing is saved |
-| `/inbox widget` | Shrink the inbox to the small widget with the counts |
 | 🔔 / 🔕 | Notify when a session starts needing you (on by default) |
 | ⚙ **Group by** | Status, Section or Folder |
 | ⚙ **Re-sort all** | Sort again every session you didn't place by hand |
 | ⚙ **Open in every chat** | Open the widget when a chat starts (on by default) |
-| **Open board** | Open the board |
 | Row hover: **Snooze** | Leave Needs you and the badge for 30 min, 2 h, or until it changes |
 | Row hover: **Section** | Move the session to a section, or back with **Follow app section** |
 | **Clear done** | Hide the finished sessions until they change again |

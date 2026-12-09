@@ -40,6 +40,7 @@ function boot(on: any, seed: Snapshot | null = snapshot) {
   on('session.start', (_$: any, e: any) => ({ cwd: e.cwd }))
   on('command.register', (_$: any, e: any) => ({ value: { command: e.name } }))
   on('ui.open', (_$: any, e: any) => { opens.push(e); return { value: { isPlaced: true } } })
+  on('ui.close', (_$: any, e: any) => { opens.push({ id: e.id, closed: true }); return { value: undefined } })
   on('ui.status', (_$: any, e: any) => { statuses.push(e.text); return { value: undefined } })
   on('process.run', (_$: any, e: any) => ({ value: runner(e.argv) }))
   on('command.run', () => ({}))
@@ -86,13 +87,14 @@ const MIN = 60_000
 const prefsIn = () => mem.get('prefs') as any
 
 for (const surface of SURFACES) {
-  test(`dock header: bell, settings and Open board only, no in-pane title (${surface})`, async ($, on) => {
+  test(`dock header: bell and settings only, no in-pane title (${surface})`, async ($, on) => {
     boot(on)
     const ui: any = await $.ui.mount(pane(surface, 'dock'))
     expect(await ui.find({ type: 'Text', text: 'Agent inbox' })).toBeUndefined()
     expect((await ui.find({ key: 'toggle-notify' }))?.text).toBe('🔔')
     expect((await ui.find({ key: 'toggle-settings' }))?.text).toBe('⚙')
-    expect(await ui.find({ type: 'Button', text: 'Open board' })).toBeDefined()
+    // The app's own expand button opens the board, so there is no Open board button.
+    expect(await ui.find({ key: 'open-board' })).toBeUndefined()
     // The old header controls are gone.
     expect(await ui.find({ text: /Notifications|Group by (status|project)/ })).toBeUndefined()
     await ui.unmount()
@@ -536,7 +538,7 @@ test('/inbox opens the dock pane and /inbox board opens it full', async ($, on) 
   await $.session.start({ cwd: '/Users/me/code/x', surface: 'desktop', isInteractive: true })
   await $.command.run({ command: 'inbox' } as any)
   await $.command.run({ command: 'inbox', args: 'board' } as any)
-  expect(opens.map(o => [o.id, o.title, o.placement])).toEqual([
+  expect(opens.filter(o => !o.closed).map(o => [o.id, o.title, o.placement])).toEqual([
     ['agent-inbox', 'Agent inbox', 'widget'],
     ['agent-inbox', 'Agent inbox', undefined],
     ['agent-inbox', 'Agent inbox', 'full'],
@@ -581,18 +583,12 @@ test('/inbox demo swaps in made-up sessions with a demo line; again goes back; p
   await ui2.unmount()
 })
 
-test('/inbox widget opens the inbox as the widget; Open board waits for its open', async ($, on) => {
+test('/inbox board reopens the pane full, as the app seats a form only on first show', async ($, on) => {
   boot(on)
   await $.session.start({ cwd: '/Users/me/code/x', surface: 'desktop', isInteractive: true })
   opens.length = 0
-  const r: any = await $.command.run({ command: 'inbox', args: 'widget' } as any)
-  expect(r).toEqual({})
-  expect(opens.map(o => o.placement)).toEqual(['widget'])
-  const ui: any = await $.ui.mount(pane('desktop', 'dock'))
-  const press = ui.press({ key: 'open-board' })
-  await press
-  expect(opens.map(o => o.placement)).toEqual(['widget', 'full'])
-  await ui.unmount()
+  await $.command.run({ command: 'inbox', args: 'board' } as any)
+  expect(opens.map(o => o.closed ? 'close' : o.placement ?? 'dock')).toEqual(['close', 'full'])
 })
 
 test('a chat opens the inbox as a small widget when it starts', async ($, on) => {
@@ -631,14 +627,6 @@ test('pressing the widget opens the full inbox', async ($, on) => {
   await ui.press({ key: 'widget-open' })
   expect(opens.at(-1)?.placement).toBeUndefined()
   expect(opens.at(-1)?.id).toBe('agent-inbox')
-  await ui.unmount()
-})
-
-test('Open board opens the pane full', async ($, on) => {
-  boot(on)
-  const ui: any = await $.ui.mount(pane('desktop', 'dock'))
-  await ui.press({ key: 'open-board' })
-  expect(opens.at(-1)?.placement).toBe('full')
   await ui.unmount()
 })
 

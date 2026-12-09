@@ -41,6 +41,15 @@ async function openPane($: any, isFull: boolean): Promise<void> {
   await $.ui.open(isFull ? { id: PANE, title: TITLE, placement: 'full' } : { id: PANE, title: TITLE })
 }
 
+/**
+ * Show the pane as the board. The app seats a form only when it first shows a pane,
+ * so an open pane is closed and opened again in the new form.
+ */
+async function reopenAs($: any, placement: 'full'): Promise<void> {
+  await $.ui.close({ id: PANE })
+  await $.ui.open({ id: PANE, title: TITLE, placement })
+}
+
 /** Badge and redraw when the snapshot changed. */
 async function refresh($: any, st: PaneState): Promise<void> {
   if (st.isDemo) return
@@ -356,7 +365,6 @@ async function draw($: any, e: any, st: PaneState) {
     onTab: tab => pickTab($, st, tab),
     onToggleSettings: () => toggleSettings($, st),
     onToggleSnoozed: () => toggleSnoozed($, st),
-    onOpenBoard: () => openPane($, true),
     onToggleNotify: () => changePrefs($, st, toggleNotify),
     onToggleAutoOpen: () => changePrefs($, st, toggleAutoOpen),
     onGroupBy: grouping => changePrefs($, st, groupBy(grouping)),
@@ -417,11 +425,11 @@ export function registerPane(on: On): void {
     if (arg === 'rules') return { text: await rulesAnswer($), isTextDisplayOnly: true }
     if (arg === 'eval') return { text: await evalAnswer($), isTextDisplayOnly: true }
     if (arg === 'demo') return { text: await toggleDemo($, st), isTextDisplayOnly: true }
-    if (arg === 'widget') {
-      await $.ui.open({ id: PANE, title: TITLE, placement: 'widget' })
+    if (arg === 'board') {
+      await reopenAs($, 'full')
       return {}
     }
-    await openPane($, arg === 'board')
+    await openPane($, false)
     return {}
   })
 

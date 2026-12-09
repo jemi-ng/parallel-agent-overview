@@ -15,7 +15,6 @@ export type InboxOpts = {
   onTab: (tab: Column) => void
   onToggleSettings: () => void
   onToggleSnoozed: () => void
-  onOpenBoard: () => void | Promise<void>
   onToggleNotify: () => Promise<void> | void
   onToggleAutoOpen: () => Promise<void> | void
   onGroupBy: (grouping: Grouping) => Promise<void> | void
@@ -34,7 +33,7 @@ const GROUP_OPTIONS: readonly { value: Grouping; label: string }[] = [
 /** Behind the tab strip: a neutral fill. The terminal draws no alpha, so there the selected tab's chrome alone marks it. */
 const STRIP_FILL = 'rgba(127, 127, 127, 0.12)'
 
-/** Bell, settings and Open board, right-aligned; the pane's title bar already names the pane. */
+/** Bell and settings, right-aligned; the pane's title bar names the pane and its expand button opens the board. */
 function header(c: ViewCtx, o: InboxOpts) {
   const { Box, Button } = c.E
   return (
@@ -42,7 +41,6 @@ function header(c: ViewCtx, o: InboxOpts) {
       <Box flexDirection="row" columnGap={1} alignItems="center">
         <Button key="toggle-notify" plain onPress={o.onToggleNotify}>{c.prefs.notify ? '🔔' : '🔕'}</Button>
         <Button key="toggle-settings" plain onPress={o.onToggleSettings}>⚙</Button>
-        <Button key="open-board" onPress={o.onOpenBoard}>Open board</Button>
       </Box>
     </Box>
   )
