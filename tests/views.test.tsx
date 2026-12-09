@@ -474,6 +474,40 @@ test('a dock widened past 100 columns (the app\'s expand button) draws the board
   await narrow.unmount()
 })
 
+test('a wide dock keeps the bell, settings, the snoozed list and Clear done above and in the board', async ($, on) => {
+  boot(on)
+  mem.set('prefs', { snoozed: { 'push-fix': { until: 'change', column: 'needs' } } })
+  const ui: any = await $.ui.mount(pane('desktop', 'dock', 140))
+  expect(await ui.find({ key: 'board-col-needs' })).toBeDefined()
+  expect(await ui.find({ key: 'toggle-notify' })).toBeDefined()
+  await ui.press({ key: 'toggle-settings' })
+  expect(await ui.find({ key: 'group-by' })).toBeDefined()
+  expect(await ui.find({ key: 'toggle-snoozed' })).toBeDefined()
+  expect(await ui.find({ key: 'clear-done' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('a fallback session takes the deadline of the section it shows under', async ($, on) => {
+  boot(on, { ...snapshot, projects: { ...snapshot.projects, 'done-1': { key: 'none', label: 'No folder' } } })
+  seedThemes('status')
+  mem.set('theme:done-1', { theme: 'jemi', source: 'fallback', attempts: 3 })
+  mem.set('themeDue:No folder', { due: '2026-12-20', source: 'manual' })
+  const ui: any = await $.ui.mount(pane('desktop', 'dock'))
+  await ui.press({ key: 'tab-done' })
+  const row = await ui.find({ key: 'row-done-1' })
+  expect(JSON.stringify(row)).toContain('due Dec 20')
+  await ui.unmount()
+})
+
+test('the widget\'s press reopens the pane docked, as the app keeps an open pane\'s seat', async ($, on) => {
+  boot(on)
+  opens.length = 0
+  const ui: any = await $.ui.mount(pane('desktop', 'widget'))
+  await ui.press({ key: 'widget-open' })
+  expect(opens.map(o => o.closed ? 'close' : o.placement ?? 'dock')).toEqual(['close', 'dock'])
+  await ui.unmount()
+})
+
 test('the board splits the width equally between its three columns', async ($, on) => {
   boot(on)
   const ui: any = await $.ui.mount(pane('desktop', 'full', 120))

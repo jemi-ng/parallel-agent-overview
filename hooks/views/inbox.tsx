@@ -34,7 +34,7 @@ const GROUP_OPTIONS: readonly { value: Grouping; label: string }[] = [
 const STRIP_FILL = 'rgba(127, 127, 127, 0.12)'
 
 /** Bell and settings, right-aligned; the pane's title bar names the pane and its expand button opens the board. */
-function header(c: ViewCtx, o: InboxOpts) {
+export function header(c: ViewCtx, o: InboxOpts) {
   const { Box, Button } = c.E
   return (
     <Box flexDirection="row" justifyContent="flex-end" alignItems="center" marginBottom={1}>
@@ -46,7 +46,7 @@ function header(c: ViewCtx, o: InboxOpts) {
   )
 }
 
-function settings(c: ViewCtx, o: InboxOpts) {
+export function settings(c: ViewCtx, o: InboxOpts) {
   const { Box, Select, Button } = c.E
   return (
     <Box flexDirection="row" flexWrap="wrap" columnGap={2} alignItems="center" marginBottom={1}>
@@ -86,6 +86,28 @@ function quiet(c: ViewCtx, text: string) {
   return <Box marginBottom={1}><Text dimColor>{text}</Text></Box>
 }
 
+/** The `N snoozed` toggle and, when open, the snoozed rows. */
+export function snoozedList(c: ViewCtx, o: InboxOpts, cols: number) {
+  const { Box, Button } = c.E
+  return [
+    c.snoozed.length > 0 && (
+      <Box marginBottom={1}>
+        <Button key="toggle-snoozed" plain dimColor onPress={o.onToggleSnoozed}>{`${c.snoozed.length} snoozed`}</Button>
+      </Box>
+    ),
+    o.isSnoozedOpen && sortRows(c.snoozed, c.dueOf, c.now).map((s: BoardSession) => row(c, s, cols, { isSnoozed: true })),
+  ]
+}
+
+export function clearDoneButton(c: ViewCtx, o: InboxOpts) {
+  const { Box, Button } = c.E
+  return (
+    <Box>
+      <Button key="clear-done" plain dimColor onPress={o.onClearDone}>Clear done</Button>
+    </Box>
+  )
+}
+
 function needsTab(c: ViewCtx, o: InboxOpts) {
   const { Box, Button } = c.E
   const needs = c.snapshot.sessions.filter(s => s.column === 'needs')
@@ -98,12 +120,7 @@ function needsTab(c: ViewCtx, o: InboxOpts) {
         </Box>
       ),
     ],
-    c.snoozed.length > 0 && (
-      <Box marginBottom={1}>
-        <Button key="toggle-snoozed" plain dimColor onPress={o.onToggleSnoozed}>{`${c.snoozed.length} snoozed`}</Button>
-      </Box>
-    ),
-    o.isSnoozedOpen && sortRows(c.snoozed, c.dueOf, c.now).map((s: BoardSession) => row(c, s, c.cols, { isSnoozed: true })),
+    snoozedList(c, o, c.cols),
   ]
 }
 
@@ -114,7 +131,7 @@ function workingTab(c: ViewCtx) {
 
 /** Rows under dim Today and Earlier labels, split at local midnight; Clear done at the bottom. */
 function doneTab(c: ViewCtx, o: InboxOpts) {
-  const { Box, Text, Button } = c.E
+  const { Box, Text } = c.E
   const done = c.snapshot.sessions.filter(s => s.column === 'done')
   if (done.length === 0) return quiet(c, 'Nothing finished yet.')
   const midnight = midnightOf(c.now)
@@ -127,9 +144,7 @@ function doneTab(c: ViewCtx, o: InboxOpts) {
   return [
     part('Today', done.filter(s => s.since >= midnight)),
     part('Earlier', done.filter(s => s.since < midnight)),
-    <Box>
-      <Button key="clear-done" plain dimColor onPress={o.onClearDone}>Clear done</Button>
-    </Box>,
+    clearDoneButton(c, o),
   ]
 }
 

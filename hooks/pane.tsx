@@ -3,11 +3,11 @@ import type { On } from 'claude-code'
 import { openTarget } from './core/open'
 import { SNOOZE_2_H, SNOOZE_30_MIN, applyPrefs, needsCount, type Prefs } from './core/prefs'
 import type { BoardSession, Column, Snapshot } from './core/types'
-import { PANES_PREFIX, duesOf, readPrefs, readSnapshot, readThemeState, updatePrefs, type ThemeState } from './store'
+import { PANES_PREFIX, readPrefs, readSnapshot, readThemeState, updatePrefs, type ThemeState } from './store'
 import { localDay, normalizeThemeName, parseDeadline, dueDate, type ThemeDue, type ThemeEntry } from './core/themes'
 import { APP_GROUPS_KEY, APP_SECTION_OF_KEY, clearThemeDeadline, followAppSection, ensureRules, rethemeAll, setSessionTheme, setThemeDeadline } from './themes'
 import { FOLLOW_APP, UNSORTED_VALUE, themeFromValue, type SnoozeFor, type ThemeEdit, type ViewCtx } from './views/row'
-import { inboxView, type Grouping } from './views/inbox'
+import { inboxView, type Grouping, type InboxOpts } from './views/inbox'
 import { boardView } from './views/board'
 import { widgetView } from './views/widget'
 import { evalAnswer } from './eval'
@@ -45,12 +45,12 @@ async function openPane($: any, isFull: boolean): Promise<void> {
 }
 
 /**
- * Show the pane as the board. The app seats a form only when it first shows a pane,
+ * Show the pane as the board, or docked when left out. The app seats a form only when it first shows a pane,
  * so an open pane is closed and opened again in the new form.
  */
-async function reopenAs($: any, placement: 'full'): Promise<void> {
+async function reopenAs($: any, placement?: 'full'): Promise<void> {
   await $.ui.close({ id: PANE })
-  await $.ui.open({ id: PANE, title: TITLE, placement })
+  await $.ui.open(placement ? { id: PANE, title: TITLE, placement } : { id: PANE, title: TITLE })
 }
 
 /** Badge and redraw when the snapshot changed. */
@@ -316,17 +316,15 @@ function demoNotice($: any): void {
 async function draw($: any, e: any, st: PaneState) {
   const now = Number(await $.clock.now())
   const { snapshot, themes, groupNames, sectionOf, prefs } = await boardData($, st, now)
-  const dues = duesOf(themes)
   // A fallback section is the session's folder: read the label as it is now, so a renamed one (a home folder) follows.
   const sectionOfSession = (s: BoardSession) => {
     const t = themes.themes[s.id]
     return t?.source === 'fallback' ? snapshot.projects[s.id]?.label ?? projectFor(s.cwd, null).label : t?.theme
   }
+  // The sections of listed sessions, plus hand-picked ones kept after their session ended.
   const themeNames = [...new Set([
-    ...Object.entries(themes.themes).map(([id, t]) => {
-      const s = snapshot.sessions.find(x => x.id === id)
-      return s ? sectionOfSession(s) ?? t.theme : t.theme
-    }),
+    ...snapshot.sessions.map(sectionOfSession).filter((t): t is string => !!t),
+    ...Object.values(themes.themes).filter(t => t.source === 'manual').map(t => t.theme),
     ...(Array.isArray(groupNames) ? groupNames.filter((g): g is string => typeof g === 'string' && g !== '') : []),
   ])]
     .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }))
@@ -342,7 +340,7 @@ async function draw($: any, e: any, st: PaneState) {
     isEmpty: snapshot.sessions.length === 0,
     isDemo,
     prefs,
-    dueOf: s => dues[s.id],
+    dueOf: s => { const t = sectionOfSession(s); return t ? dueDate(themes.dues[t]) : undefined },
     onOpen: s => { if (isDemo) demoNotice($); else void openSession($, s) },
     onSnooze: (s, until) => { st.edit.picking = null; if (isDemo) { demoNotice($); $.ui.invalidate('ui.render'); return } return changePrefs($, st, snoozeTo(s, until)) },
     onStartPick: (s, kind) => startPick($, st, s.id, kind),
@@ -365,11 +363,10 @@ async function draw($: any, e: any, st: PaneState) {
     onClearDeadline: theme => clearDeadline($, st, theme),
   }
   const placement = e.props?.placement
-  if (placement === 'widget') return widgetView(c, () => openPane($, false))
-  if (placement === 'full' || c.cols >= BOARD_MIN_COLS) return boardView(c)
+  if (placement === 'widget') return widgetView(c, () => reopenAs($))
   // The pane opens on Needs you if anything waits, else Working; from then on the tab is the person's.
   if (st.tab === null && !c.isEmpty) st.tab = visible.some(s => s.column === 'needs') ? 'needs' : 'working'
-  return inboxView(c, {
+  const o: InboxOpts = {
     tab: st.tab ?? 'needs',
     isSettingsOpen: st.isSettingsOpen,
     isSnoozedOpen: st.isSnoozedOpen,
@@ -381,7 +378,8 @@ async function draw($: any, e: any, st: PaneState) {
     onGroupBy: grouping => changePrefs($, st, groupBy(grouping)),
     onClearDone: () => isDemo ? demoNotice($) : changePrefs($, st, clearDone(visible.filter(s => s.column === 'done'))),
     onRethemeAll: () => isDemo ? demoNotice($) : retheme($, st),
-  })
+  }
+  return placement === 'full' || c.cols >= BOARD_MIN_COLS ? boardView(c, o) : inboxView(c, o)
 }
 
 /** `/inbox rules`: put the example theme rules in place if there are none, and say where they are. */
