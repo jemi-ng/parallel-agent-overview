@@ -9,12 +9,7 @@ When you run many Claude Code sessions at once, it's hard to tell which one is s
 - **Sorted for you.** Sessions follow your app sidebar sections. The rest are sorted by Claude Haiku, steered by plain-English rules you write.
 - **No separate app.** It's a mod: it lives in the Claude app's own panes and status line.
 
-<!-- SCREENSHOT: docs/screenshots/inbox-needs-you.png
-     The inbox docked beside a chat in the Claude desktop app, on the Needs you tab.
-     Two or three made-up sessions waiting, each with the quoted question on the amber tint
-     (for example "Allow npm test?"), tabs reading "2 Needs you", "3 Working", "Done".
-     Invented session names only. -->
-> Screenshot to come: the inbox docked beside a chat, on the Needs you tab (`docs/screenshots/inbox-needs-you.png`).
+![The inbox docked beside a chat, on the Needs you tab, with made-up sessions](docs/screenshots/inbox-needs-you.png)
 
 ## Install
 
@@ -52,11 +47,7 @@ Each row shows the session's name and how long it has been in its state. Under t
 
 Hover a row to snooze it (`30 min`, `2 h`, `Until it changes`) or move it to another section.
 
-<!-- SCREENSHOT: docs/screenshots/board.png
-     The board (/inbox board) filling the window: Needs you, Working and Done columns,
-     Needs you widest, rows grouped under section labels, one section with a red "due in 2 days" tag.
-     Made-up sessions only. -->
-> Screenshot to come: the board, three columns grouped by section (`docs/screenshots/board.png`).
+![The board: Needs you, Working and Done columns, rows grouped by section, with deadlines](docs/screenshots/board.png)
 
 ## How it works
 
@@ -111,11 +102,7 @@ A session's section comes from, in order of precedence:
 
 **Re-sort all** (in settings, when grouping by Section) clears every section you didn't pick by hand, so Haiku sorts those sessions again with your current rules.
 
-<!-- SCREENSHOT: docs/screenshots/group-by-section.png
-     The inbox with settings open and Group by set to Section: rows under two or three made-up
-     section labels (for example "Job hunt", "YouTube"), one with a deadline tag, and a hovered row
-     showing the Section picker with "Follow app section (...)". Made-up sessions only. -->
-> Screenshot to come: the inbox grouped by section, with the Section picker open (`docs/screenshots/group-by-section.png`).
+![The inbox grouped by section: Job hunt due in 2 days, Photo app due Dec 18](docs/screenshots/group-by-section.png)
 
 ## Evaluation
 
