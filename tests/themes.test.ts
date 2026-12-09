@@ -46,6 +46,16 @@ test('parse: junk, empty or missing theme falls back', () => {
   expect(parseThemeReply('{not json}', [], 'api')).toEqual({ theme: 'api' })
 })
 
+test('parse: a null theme means too little to go on: the fallback, marked unclear', () => {
+  expect(parseThemeReply('{"theme": null, "due": null}', ['Job hunt'], 'api')).toEqual({ theme: 'api', isUnclear: true })
+})
+
+test('prompt says to answer null rather than coin a catch-all', () => {
+  const p = buildThemePrompt({ name: 't-50', project: 'No folder', today: '2026-12-09' }, [], null)
+  expect(p).toContain('"theme": null')
+  expect(p).toContain('never a catch-all')
+})
+
 test('parse: new themes are sentence case, at most 3 words, 40 chars', () => {
   expect(parseThemeReply('{"theme":"tax filing"}', [], 'api')).toEqual({ theme: 'Tax filing' })
   expect(parseThemeReply('{"theme":"one two three"}', [], 'api')).toEqual({ theme: 'One two three' })

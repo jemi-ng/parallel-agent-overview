@@ -1,8 +1,8 @@
 import { NO_GROUPS, type AppGroups } from './core/app-groups'
 import { projectFor } from './core/group'
 import {
-  autoDue, buildThemePrompt, isUnthemed, parseThemeDue, parseThemeReply, stripFrontmatter,
-  type ThemeDue, type ThemeEntry,
+  MAX_ATTEMPTS, autoDue, buildThemePrompt, isUnthemed, parseThemeDue, parseThemeReply, stripFrontmatter,
+  type ThemeAnswer, type ThemeDue, type ThemeEntry,
 } from './core/themes'
 import type { BoardSession, Snapshot } from './core/types'
 import { THEME_DUE_PREFIX, THEME_PREFIX, readThemeState } from './store'
@@ -37,12 +37,12 @@ async function readRules($: any): Promise<string | null> {
 }
 
 /** The model's answer for one session, or null when it failed or could not be parsed. */
-async function ask($: any, prompt: string, themes: string[]): Promise<{ theme: string; due?: string } | null> {
+async function ask($: any, prompt: string, themes: string[]): Promise<ThemeAnswer | null> {
   try {
     const r = await $.model.complete({ model: 'haiku', prompt })
     if (!r?.isAnswered) return null
     const a = parseThemeReply(String(r.text), themes, '')
-    return a.theme ? a : null
+    return a.theme || a.isUnclear ? a : null
   } catch {
     return null
   }
@@ -62,9 +62,12 @@ async function classifyOne($: any, s: BoardSession, project: string, themes: str
   if (held.value && !isUnthemed(held.value)) return
   const prompt = buildThemePrompt({ name: s.name, project, firstPrompt: s.firstPrompt, today }, themes, rules)
   const answer = await ask($, prompt, themes)
-  const entry: ThemeEntry = answer
-    ? { theme: answer.theme, source: 'auto' }
-    : { theme: project, source: 'fallback', attempts: (held.value?.attempts ?? 0) + 1 }
+  // Too little to go on: its project for good, as asking again would learn nothing new.
+  const entry: ThemeEntry = answer?.isUnclear
+    ? { theme: project, source: 'fallback', attempts: MAX_ATTEMPTS }
+    : answer
+      ? { theme: answer.theme, source: 'auto' }
+      : { theme: project, source: 'fallback', attempts: (held.value?.attempts ?? 0) + 1 }
   // A write missed means the theme changed meanwhile (a hand-set one): that one stands.
   const res = await $.store.set(key, entry, { ifVersion: held.version })
   if (!res?.isSet) return

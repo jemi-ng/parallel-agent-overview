@@ -160,6 +160,16 @@ test('a model failure falls back to the project label, retried up to 3 times', a
   expect(prompts.length).toBe(3)
 })
 
+test('an unclear session goes under its project at once, with no retries', async () => {
+  const $ = fake()
+  replies = [{ isAnswered: true, text: '{"theme": null, "due": null}' }]
+  const temp = s('t', { name: 't-50', cwd: '/private/var/folders/ab/cd/T' })
+  await classifyPending($, { ...snap([temp]), projects: { t: { key: 'none', label: 'No folder' } } }, TODAY)
+  expect(get('theme:t')).toEqual({ theme: 'No folder', source: 'fallback', attempts: 3 })
+  await classifyPending($, { ...snap([temp]), projects: { t: { key: 'none', label: 'No folder' } } }, TODAY)
+  expect(prompts.length).toBe(1)
+})
+
 test('a fallback that later succeeds becomes auto; No folder is passed as is', async () => {
   const $ = fake()
   put('theme:a', { theme: 'No folder', source: 'fallback', attempts: 1 })

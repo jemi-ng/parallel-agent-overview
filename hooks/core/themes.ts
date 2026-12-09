@@ -1,7 +1,7 @@
 /** Pure core of auto-themes: build the Haiku prompt, parse its reply strictly, score an eval. */
 
 export type ThemeInput = { name: string; project: string; firstPrompt?: string; today: string }
-export type ThemeAnswer = { theme: string; due?: string }
+export type ThemeAnswer = { theme: string; due?: string; isUnclear?: true }
 export type EvalCase = { input: ThemeInput; expectTheme: string; expectDue?: string }
 
 const NAME_MAX = 200
@@ -17,7 +17,8 @@ export function buildThemePrompt(input: ThemeInput, themes: string[], rules: str
     'Existing themes:',
     ...(themes.length ? themes.map(t => `- ${t}`) : ['(none yet)']),
     '',
-    `Reuse an existing theme when it fits. Otherwise coin a new one of at most ${THEME_MAX_WORDS} words in sentence case.`,
+    `Reuse an existing theme when it fits. Otherwise coin a new one of at most ${THEME_MAX_WORDS} words in sentence case, about what the work is: never a catch-all like "Misc" or "Unclassified".`,
+    'If the session says too little to tell what it is about, reply with "theme": null.',
     `For "due", resolve relative dates ("Friday", "next week", "by Jan 15") against today; today is ${input.today}. If no deadline is stated, use "due": null.`,
   ]
   if (rules && rules.trim()) lines.push('', "User's rules", rules)
@@ -60,6 +61,7 @@ function firstJsonObject(text: string): Record<string, unknown> | null {
 
 export function parseThemeReply(text: string, themes: string[], fallback: string): ThemeAnswer {
   const obj = firstJsonObject(text)
+  if (obj && obj.theme === null) return { theme: fallback, isUnclear: true }
   if (!obj || typeof obj.theme !== 'string') return { theme: fallback }
   const cleaned = squash(obj.theme).slice(0, THEME_MAX).trim()
   if (!cleaned) return { theme: fallback }
