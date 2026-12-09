@@ -34,6 +34,8 @@ type PaneState = {
   /** Section and deadline changes made in demo, kept in this chat only. */
   demoThemes: Record<string, ThemeEntry>
   demoDues: Record<string, ThemeDue>
+  /** The bell and settings as changed in demo, over the real prefs; null until one is changed. */
+  demoPrefs: Prefs | null
 }
 
 /** Wide enough for three columns: the app's expand button widens the dock rather than seating it full. */
@@ -100,11 +102,15 @@ function toggleSnoozed($: any, st: PaneState): void {
   $.ui.invalidate('ui.render')
 }
 
-/** Change the shared prefs, then redraw and re-badge here; other panes follow on their next refresh. */
+/**
+ * Change the shared prefs, then redraw and re-badge here; other panes follow on their next refresh.
+ * In demo the change stays in this chat's memory and nothing is written.
+ */
 async function changePrefs($: any, st: PaneState, change: (p: Prefs, now: number) => Prefs): Promise<void> {
   try {
     const now = Number(await $.clock.now())
-    await updatePrefs($, now, p => change(p, now))
+    if (st.isDemo) st.demoPrefs = change(st.demoPrefs ?? await readPrefs($), now)
+    else await updatePrefs($, now, p => change(p, now))
   } catch { /* nothing written; the button stays as it was */ }
   st.seen = null
   await refresh($, st)
@@ -272,6 +278,7 @@ async function toggleDemo($: any, st: PaneState): Promise<string> {
   st.edit = { picking: null, newThemeFor: null, deadline: null, deadlineText: '', isDeadlineInvalid: false }
   st.demoThemes = {}
   st.demoDues = {}
+  st.demoPrefs = null
   if (st.isDemo) {
     const now = Number(await $.clock.now())
     const d = demoData(now, localDay(now))
@@ -287,7 +294,7 @@ async function toggleDemo($: any, st: PaneState): Promise<string> {
 
 type BoardData = { snapshot: Snapshot; themes: ThemeState; groupNames: unknown; sectionOf: Record<string, string>; prefs: Prefs }
 
-/** What the views draw: the shared store's, or `/inbox demo`'s made-up sessions (with the real Group by). */
+/** What the views draw: the shared store's, or `/inbox demo`'s made-up sessions (with the real prefs, or the demo's own once changed). */
 async function boardData($: any, st: PaneState, now: number): Promise<BoardData> {
   const prefs = await readPrefs($)
   if (st.isDemo) {
@@ -297,7 +304,7 @@ async function boardData($: any, st: PaneState, now: number): Promise<BoardData>
       dues: { ...d.themes.dues, ...st.demoDues },
     }
     return { snapshot: d.snapshot, themes, groupNames: d.appGroups, sectionOf: d.sectionOf,
-      prefs: { ...prefs, snoozed: {}, clearedDone: {} } }
+      prefs: { ...(st.demoPrefs ?? prefs), snoozed: {}, clearedDone: {} } }
   }
   const heldOf = await $.store.get(APP_SECTION_OF_KEY)
   return {
@@ -407,7 +414,7 @@ async function openWidget($: any): Promise<void> {
 /** `/inbox`, `/inbox board`, `/inbox rules`, `/inbox eval`, the pane in its three seats, the badge and the pane heartbeat. */
 export function registerPane(on: On): void {
   const st: PaneState = {
-    tab: null, isSettingsOpen: false, isSnoozedOpen: false, isBeating: false, seen: null, isDemo: false, demoThemes: {}, demoDues: {},
+    tab: null, isSettingsOpen: false, isSnoozedOpen: false, isBeating: false, seen: null, isDemo: false, demoThemes: {}, demoDues: {}, demoPrefs: null,
     edit: { picking: null, newThemeFor: null, deadline: null, deadlineText: '', isDeadlineInvalid: false },
   }
   let started = false

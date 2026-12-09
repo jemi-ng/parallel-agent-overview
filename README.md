@@ -128,7 +128,7 @@ Without rules, Haiku missed two ambiguous cases. It filed "How long do I boil an
 | `/inbox board` | Open the board in the whole window |
 | `/inbox rules` | Create your sorting rules from the example, or say where they are |
 | `/inbox eval` | Run the section eval (40 Haiku calls) |
-| `/inbox demo` | Show made-up sessions in this chat, for a tour or screenshots; again to go back. Section and deadline changes apply in that chat only; nothing is saved |
+| `/inbox demo` | Show made-up sessions in this chat, for a tour or screenshots; again to go back. Section, deadline, bell and settings changes apply in that chat only; nothing is saved |
 | 🔔 / 🔕 | Notify when a session starts needing you (on by default) |
 | ⚙ **Group by** | Status, Section or Folder |
 | ⚙ **Sort by** | Deadline (soonest first) or Waiting time (longest blocked first) |

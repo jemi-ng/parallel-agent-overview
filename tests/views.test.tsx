@@ -659,6 +659,29 @@ test('/inbox demo swaps in made-up sessions with a demo line; again goes back; p
   await ui2.unmount()
 })
 
+test('in demo, the bell and settings change this chat only and save nothing', async ($, on) => {
+  boot(on)
+  await $.session.start({ cwd: '/Users/me/code/x', surface: 'desktop', isInteractive: true })
+  await $.command.run({ command: 'inbox', args: 'demo' } as any)
+  const ui: any = await $.ui.mount(pane('desktop', 'dock'))
+  await ui.press({ key: 'toggle-settings' })
+  await ui.select({ key: 'group-by', value: 'project' })
+  await ui.select({ key: 'sort-by', value: 'waiting' })
+  await ui.press({ key: 'toggle-notify' })
+  await ui.press({ key: 'toggle-auto-open' })
+  expect(mem.has('prefs')).toBe(false)
+  // The demo shows its own choices…
+  expect((await ui.find({ key: 'group-by' }))?.props.value).toBe('project')
+  expect((await ui.find({ key: 'sort-by' }))?.props.value).toBe('waiting')
+  expect((await ui.find({ key: 'toggle-notify' }))?.text).toBe('🔕')
+  // …and going back shows the real ones again.
+  await $.command.run({ command: 'inbox', args: 'demo' } as any)
+  expect((await ui.find({ key: 'group-by' }))?.props.value).toBe('status')
+  expect((await ui.find({ key: 'sort-by' }))?.props.value).toBe('deadline')
+  expect((await ui.find({ key: 'toggle-notify' }))?.text).toBe('🔔')
+  await ui.unmount()
+})
+
 test('/inbox board reopens the pane full, as the app seats a form only on first show', async ($, on) => {
   boot(on)
   await $.session.start({ cwd: '/Users/me/code/x', surface: 'desktop', isInteractive: true })
