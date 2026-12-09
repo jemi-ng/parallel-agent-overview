@@ -124,7 +124,6 @@ async function redraw($: any, st: PaneState): Promise<void> {
   $.ui.invalidate('ui.render')
 }
 
-/** A pick in a row's Theme select: a theme moves the session by hand; `New theme…` swaps in the name input. */
 /** Open a row's picker on desktop (one at a time), or close it with a null id. */
 function startPick($: any, st: PaneState, id: string | null, kind: 'snooze' | 'theme'): void {
   st.edit.picking = id ? { id, kind } : null
@@ -156,6 +155,7 @@ async function appSectionOf($: any, st: PaneState, id: string): Promise<string |
   return typeof section === 'string' && section ? section : undefined
 }
 
+/** A pick in a row's Theme select: a theme moves the session by hand; `New theme…` swaps in the name input. */
 async function pickTheme($: any, st: PaneState, s: BoardSession, value: string): Promise<void> {
   const theme = themeFromValue(value)
   st.edit.picking = null
