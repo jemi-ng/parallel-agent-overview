@@ -3,7 +3,7 @@ import { openTarget } from './core/open'
 import { SNOOZE_2_H, SNOOZE_30_MIN, applyPrefs, needsCount, type Prefs } from './core/prefs'
 import type { BoardSession, Column, Snapshot } from './core/types'
 import { PANES_PREFIX, duesOf, readPrefs, readSnapshot, readThemeState, updatePrefs, type ThemeState } from './store'
-import { localDay, normalizeThemeName, parseDeadline, dueDate } from './core/themes'
+import { localDay, normalizeThemeName, parseDeadline, dueDate, type ThemeDue, type ThemeEntry } from './core/themes'
 import { APP_GROUPS_KEY, APP_SECTION_OF_KEY, clearThemeDeadline, followAppSection, ensureRules, rethemeAll, setSessionTheme, setThemeDeadline } from './themes'
 import { FOLLOW_APP, UNSORTED_VALUE, themeFromValue, type SnoozeFor, type ThemeEdit, type ViewCtx } from './views/row'
 import { inboxView, type Grouping } from './views/inbox'
@@ -30,6 +30,9 @@ type PaneState = {
   edit: ThemeEdit
   /** `/inbox demo`: this chat's views draw made-up sessions and save nothing. */
   isDemo: boolean
+  /** Section and deadline changes made in demo, kept in this chat only. */
+  demoThemes: Record<string, ThemeEntry>
+  demoDues: Record<string, ThemeDue>
 }
 
 const EMPTY: Snapshot = { at: 0, sessions: [], projects: {} }
@@ -110,15 +113,39 @@ function startPick($: any, st: PaneState, id: string | null, kind: 'snooze' | 't
   $.ui.invalidate('ui.render')
 }
 
+/** Move a session to a section: the store's, or in demo this chat's memory. */
+async function writeTheme($: any, st: PaneState, id: string, entry: ThemeEntry): Promise<void> {
+  if (st.isDemo) { st.demoThemes[id] = entry; return }
+  if (entry.source === 'group') await followAppSection($, id, entry.theme)
+  else await setSessionTheme($, id, entry.theme)
+}
+
+/** Set (or with null, clear) a section's deadline by hand: the store's, or in demo this chat's memory. */
+async function writeDue($: any, st: PaneState, theme: string, due: string | null): Promise<void> {
+  if (st.isDemo) { st.demoDues[theme] = due ? { due, source: 'manual' } : { cleared: true, source: 'manual' }; return }
+  if (due) await setThemeDeadline($, theme, due)
+  else await clearThemeDeadline($, theme)
+}
+
+/** The app section a session is in, if any. */
+async function appSectionOf($: any, st: PaneState, id: string): Promise<string | undefined> {
+  if (st.isDemo) {
+    const now = Number(await $.clock.now())
+    return demoData(now, localDay(now)).sectionOf[id]
+  }
+  const app = await $.store.get(APP_SECTION_OF_KEY)
+  const section = app && typeof app === 'object' ? (app as Record<string, unknown>)[id] : undefined
+  return typeof section === 'string' && section ? section : undefined
+}
+
 async function pickTheme($: any, st: PaneState, s: BoardSession, value: string): Promise<void> {
   const theme = themeFromValue(value)
   st.edit.picking = null
   if (value === UNSORTED_VALUE) { $.ui.invalidate('ui.render'); return }
   if (value === FOLLOW_APP) {
-    const app = await $.store.get(APP_SECTION_OF_KEY)
-    const section = app && typeof app === 'object' ? (app as Record<string, unknown>)[s.id] : undefined
-    if (typeof section === 'string' && section) {
-      try { await followAppSection($, s.id, section) } catch { /* the select shows the stored section again */ }
+    const section = await appSectionOf($, st, s.id)
+    if (section) {
+      try { await writeTheme($, st, s.id, { theme: section, source: 'group' }) } catch { /* the select shows the stored section again */ }
     }
     await redraw($, st)
     return
@@ -128,7 +155,7 @@ async function pickTheme($: any, st: PaneState, s: BoardSession, value: string):
     $.ui.invalidate('ui.render')
     return
   }
-  try { await setSessionTheme($, s.id, theme) } catch { /* the select shows the stored theme again */ }
+  try { await writeTheme($, st, s.id, { theme, source: 'manual' }) } catch { /* the select shows the stored theme again */ }
   await redraw($, st)
 }
 
@@ -137,7 +164,7 @@ async function newTheme($: any, st: PaneState, s: BoardSession, text: string, th
   st.edit.newThemeFor = null
   const name = normalizeThemeName(text, themes)
   if (name) {
-    try { await setSessionTheme($, s.id, name) } catch { /* the select shows the stored theme again */ }
+    try { await writeTheme($, st, s.id, { theme: name, source: 'manual' }) } catch { /* the select shows the stored theme again */ }
   }
   await redraw($, st)
 }
@@ -162,13 +189,13 @@ async function saveDeadline($: any, st: PaneState, text: string): Promise<void> 
     $.ui.invalidate('ui.render')
     return
   }
-  try { await setThemeDeadline($, target.theme, due) } catch { /* the label shows the stored deadline */ }
+  try { await writeDue($, st, target.theme, due) } catch { /* the label shows the stored deadline */ }
   st.edit = { ...st.edit, deadline: null, deadlineText: '', isDeadlineInvalid: false }
   await redraw($, st)
 }
 
 async function clearDeadline($: any, st: PaneState, theme: string): Promise<void> {
-  try { await clearThemeDeadline($, theme) } catch { /* the label shows the stored deadline */ }
+  try { await writeDue($, st, theme, null) } catch { /* the label shows the stored deadline */ }
   await redraw($, st)
 }
 
@@ -221,15 +248,6 @@ async function openSession($: any, s: BoardSession): Promise<void> {
   }
 }
 
-/** In demo, close any open editor and say nothing was saved. */
-function demoPick($: any, st: PaneState): void {
-  st.edit.picking = null
-  st.edit.newThemeFor = null
-  st.edit.deadline = null
-  demoNotice($)
-  $.ui.invalidate('ui.render')
-}
-
 export const DEMO_ON = 'Showing made-up sessions in this chat. Type /inbox demo again to go back.'
 export const DEMO_OFF = 'Back to your sessions.'
 
@@ -239,6 +257,8 @@ async function toggleDemo($: any, st: PaneState): Promise<string> {
   st.tab = null
   st.seen = null
   st.edit = { picking: null, newThemeFor: null, deadline: null, deadlineText: '', isDeadlineInvalid: false }
+  st.demoThemes = {}
+  st.demoDues = {}
   if (st.isDemo) {
     const now = Number(await $.clock.now())
     const d = demoData(now, localDay(now))
@@ -259,7 +279,11 @@ async function boardData($: any, st: PaneState, now: number): Promise<BoardData>
   const prefs = await readPrefs($)
   if (st.isDemo) {
     const d = demoData(now, localDay(now))
-    return { snapshot: d.snapshot, themes: d.themes, groupNames: d.appGroups, sectionOf: d.sectionOf,
+    const themes: ThemeState = {
+      themes: { ...d.themes.themes, ...st.demoThemes },
+      dues: { ...d.themes.dues, ...st.demoDues },
+    }
+    return { snapshot: d.snapshot, themes, groupNames: d.appGroups, sectionOf: d.sectionOf,
       prefs: { ...prefs, snoozed: {}, clearedDone: {} } }
   }
   const heldOf = await $.store.get(APP_SECTION_OF_KEY)
@@ -272,7 +296,7 @@ async function boardData($: any, st: PaneState, now: number): Promise<BoardData>
   }
 }
 
-/** In demo, a change is shown as not saved instead of written. */
+/** In demo, a change that can't be kept in memory (snooze, clear, re-sort, jump) says it wasn't saved. */
 function demoNotice($: any): void {
   $.ui.toast('Demo: changes are not saved.')
 }
@@ -312,16 +336,16 @@ async function draw($: any, e: any, st: PaneState) {
     themeNames,
     themeDueOf: theme => dueDate(themes.dues[theme]),
     edit: st.edit,
-    onPickTheme: (s, value) => isDemo ? demoPick($, st) : pickTheme($, st, s, value),
-    onNewTheme: (s, text) => isDemo ? demoPick($, st) : newTheme($, st, s, text, themeNames),
+    onPickTheme: (s, value) => pickTheme($, st, s, value),
+    onNewTheme: (s, text) => newTheme($, st, s, text, themeNames),
     onEditDeadline: (theme, scope) => editDeadline($, st, theme, scope),
     onDeadlineText: text => { st.edit.deadlineText = text },
-    onSaveDeadline: text => isDemo ? demoPick($, st) : saveDeadline($, st, text),
+    onSaveDeadline: text => saveDeadline($, st, text),
     onCancelDeadline: () => cancelDeadline($, st),
-    onClearDeadline: theme => isDemo ? demoNotice($) : clearDeadline($, st, theme),
+    onClearDeadline: theme => clearDeadline($, st, theme),
   }
   const placement = e.props?.placement
-  if (placement === 'widget') return widgetView(c, () => { void openPane($, false) })
+  if (placement === 'widget') return widgetView(c, () => openPane($, false))
   if (placement === 'full') return boardView(c)
   // The pane opens on Needs you if anything waits, else Working; from then on the tab is the person's.
   if (st.tab === null && !c.isEmpty) st.tab = visible.some(s => s.column === 'needs') ? 'needs' : 'working'
@@ -332,7 +356,7 @@ async function draw($: any, e: any, st: PaneState) {
     onTab: tab => pickTab($, st, tab),
     onToggleSettings: () => toggleSettings($, st),
     onToggleSnoozed: () => toggleSnoozed($, st),
-    onOpenBoard: () => { void openPane($, true) },
+    onOpenBoard: () => openPane($, true),
     onToggleNotify: () => changePrefs($, st, toggleNotify),
     onToggleAutoOpen: () => changePrefs($, st, toggleAutoOpen),
     onGroupBy: grouping => changePrefs($, st, groupBy(grouping)),
@@ -363,7 +387,7 @@ async function openWidget($: any): Promise<void> {
 /** `/inbox`, `/inbox board`, `/inbox rules`, `/inbox eval`, the pane in its three seats, the badge and the pane heartbeat. */
 export function registerPane(on: On): void {
   const st: PaneState = {
-    tab: null, isSettingsOpen: false, isSnoozedOpen: false, isBeating: false, seen: null, isDemo: false,
+    tab: null, isSettingsOpen: false, isSnoozedOpen: false, isBeating: false, seen: null, isDemo: false, demoThemes: {}, demoDues: {},
     edit: { picking: null, newThemeFor: null, deadline: null, deadlineText: '', isDeadlineInvalid: false },
   }
   let started = false
@@ -393,6 +417,10 @@ export function registerPane(on: On): void {
     if (arg === 'rules') return { text: await rulesAnswer($), isTextDisplayOnly: true }
     if (arg === 'eval') return { text: await evalAnswer($), isTextDisplayOnly: true }
     if (arg === 'demo') return { text: await toggleDemo($, st), isTextDisplayOnly: true }
+    if (arg === 'widget') {
+      await $.ui.open({ id: PANE, title: TITLE, placement: 'widget' })
+      return {}
+    }
     await openPane($, arg === 'board')
     return {}
   })

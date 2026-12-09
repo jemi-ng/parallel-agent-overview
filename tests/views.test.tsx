@@ -557,11 +557,33 @@ test('/inbox demo swaps in made-up sessions with a demo line; again goes back; p
   const first = (await ui2.find({ key: `theme-${pick![1]}` }))!.props.options[0].value
   await ui2.select({ key: `theme-${pick![1]}`, value: first })
   expect([...mem.keys()].some(k => k.startsWith('theme:demo-'))).toBe(false)
+  // Demo changes apply in this chat only: Thumbnail ideas follows its app section again.
+  await ui2.press({ key: 'tab-done' })
+  await ui2.press({ key: 'pick-theme-demo-thumbnail-ideas' })
+  expect((await ui2.find({ key: 'theme-demo-thumbnail-ideas' }))?.props.value).toBe('theme:Job hunt')
+  await ui2.select({ key: 'theme-demo-thumbnail-ideas', value: FOLLOW_APP })
+  await ui2.press({ key: 'pick-theme-demo-thumbnail-ideas' })
+  expect((await ui2.find({ key: 'theme-demo-thumbnail-ideas' }))?.props.value).toBe('theme:YouTube')
+  expect([...mem.keys()].some(k => k.startsWith('theme:demo-') || k.startsWith('themeDue:'))).toBe(false)
   const back: any = await $.command.run({ command: 'inbox', args: 'demo' } as any)
   expect(back.text).toBe(DEMO_OFF)
   expect(await ui2.find({ text: DEMO_LINE })).toBeUndefined()
   expect(await ui2.find({ text: 'Fix the push hook' })).toBeDefined()
   await ui2.unmount()
+})
+
+test('/inbox widget opens the inbox as the widget; Open board waits for its open', async ($, on) => {
+  boot(on)
+  await $.session.start({ cwd: '/Users/me/code/x', surface: 'desktop', isInteractive: true })
+  opens.length = 0
+  const r: any = await $.command.run({ command: 'inbox', args: 'widget' } as any)
+  expect(r).toEqual({})
+  expect(opens.map(o => o.placement)).toEqual(['widget'])
+  const ui: any = await $.ui.mount(pane('desktop', 'dock'))
+  const press = ui.press({ key: 'open-board' })
+  await press
+  expect(opens.map(o => o.placement)).toEqual(['widget', 'full'])
+  await ui.unmount()
 })
 
 test('a chat opens the inbox as a small widget when it starts', async ($, on) => {
