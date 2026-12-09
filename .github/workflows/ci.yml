@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # Unpinned on purpose: `plugin test` and the `session.state` event need Claude Code 2.1.335
+      # or later, and no published version has been checked against that yet.
+      - name: Install Claude Code
+        run: npm i -g @anthropic-ai/claude-code
+
+      - name: Show Claude Code version
+        run: claude --version
+
+      - name: Validate plugin
+        run: claude plugin validate .
+
+      - name: Run tests
+        run: claude plugin test .
+
+      # No `tsc` step: the mod API's types live in .claude-plugin/types/, which the engine writes
+      # locally and git ignores, so a fresh checkout has nothing for `tsc -p .` to resolve
+      # `claude-code` against. `claude plugin validate` still checks the hooks module.

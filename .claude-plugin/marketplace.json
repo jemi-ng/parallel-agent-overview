@@ -1,5 +1,6 @@
 {
   "name": "agent-inbox",
+  "description": "Agent Inbox: every Claude Code session in one pane of the Claude desktop app, sorted into Needs you, Working and Done.",
   "owner": { "name": "Jemi Ng" },
   "plugins": [{ "name": "agent-inbox", "source": "./" }]
 }
