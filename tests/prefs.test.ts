@@ -9,7 +9,7 @@ const prefs = (p: Partial<Prefs>): Prefs => ({ ...DEFAULT_PREFS, ...p })
 const ids = (xs: BoardSession[]) => xs.map(x => x.id)
 
 test('defaults: notify on, grouped by status, nothing snoozed or cleared', () => {
-  expect(DEFAULT_PREFS).toEqual({ notify: true, autoOpen: true, grouping: 'status', snoozed: {}, clearedDone: {} })
+  expect(DEFAULT_PREFS).toEqual({ notify: true, autoOpen: true, grouping: 'status', sortBy: 'deadline', snoozed: {}, clearedDone: {} })
 })
 
 test('parsePrefs fills defaults and drops junk; notify stays on unless false', () => {
@@ -19,6 +19,9 @@ test('parsePrefs fills defaults and drops junk; notify stays on unless false', (
   expect(parsePrefs({ notify: 'no' }).notify).toBe(true)
   expect(parsePrefs({ grouping: 'project' }).grouping).toBe('project')
   expect(parsePrefs({ grouping: 'nonsense' }).grouping).toBe('status')
+  expect(parsePrefs({ sortBy: 'waiting' }).sortBy).toBe('waiting')
+  expect(parsePrefs({ sortBy: 'nonsense' }).sortBy).toBe('deadline')
+  expect(parsePrefs({}).sortBy).toBe('deadline')
   expect(parsePrefs({ snoozed: { a: { until: 5, column: 'needs' }, b: { until: 'x' }, c: null } }).snoozed)
     .toEqual({ a: { until: 5, column: 'needs' } })
   expect(parsePrefs({ clearedDone: { a: 7, b: 'x' } }).clearedDone).toEqual({ a: 7 })

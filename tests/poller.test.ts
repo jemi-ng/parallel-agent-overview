@@ -177,6 +177,13 @@ test('a session on newer code takes the lease from a leader on older code, but n
   expect(await tryLead($, 'new', 2000)).toBe(false)
 })
 
+test('a leader on code 5 gives way: its prefs reader drops sortBy on every prune', async (_$, on) => {
+  boot(on)
+  const $ = fakeDollar()
+  mem.set('lease', { version: 1, value: { owner: 'old', until: 1_000_000, code: 5 } })
+  expect(await tryLead($, 'new', 1000)).toBe(true)
+})
+
 test('a session that does not hold the lease neither polls nor toasts', async ($, on) => {
   const clock = boot(on, 10_000)
   mem.set('lease', { version: 1, value: { owner: 'someone-else', until: 1_000_000, code: LEASE_CODE } })
@@ -245,7 +252,7 @@ test('the leader prunes snoozes that ended and sessions that are gone', async ($
     gone: { until: 10_000_000, column: 'needs' } }, clearedDone: { gone: 5 } } })
   await $.session.start({ cwd: '/Users/me/code/x', surface: 'terminal', isInteractive: true })
   await clock.advance(15_000)
-  expect(get('prefs')).toEqual({ notify: true, autoOpen: true, grouping: 'project', snoozed: {}, clearedDone: {} })
+  expect(get('prefs')).toEqual({ notify: true, autoOpen: true, grouping: 'project', sortBy: 'deadline', snoozed: {}, clearedDone: {} })
 })
 
 test('the leader sorts unthemed sessions into themes after a good poll', async ($, on) => {

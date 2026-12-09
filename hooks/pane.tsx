@@ -1,4 +1,4 @@
-import { projectFor } from './core/group'
+import { projectFor, type SortBy } from './core/group'
 import type { On } from 'claude-code'
 import { openTarget } from './core/open'
 import { SNOOZE_2_H, SNOOZE_30_MIN, applyPrefs, needsCount, type Prefs } from './core/prefs'
@@ -239,6 +239,7 @@ const clearDone = (done: BoardSession[]) => (p: Prefs, now: number): Prefs => ({
 const toggleNotify = (p: Prefs): Prefs => ({ ...p, notify: !p.notify })
 const toggleAutoOpen = (p: Prefs): Prefs => ({ ...p, autoOpen: !p.autoOpen })
 const groupBy = (grouping: Grouping) => (p: Prefs): Prefs => ({ ...p, grouping })
+const sortBy = (by: SortBy) => (p: Prefs): Prefs => ({ ...p, sortBy: by })
 
 async function copyResume($: any, s: BoardSession): Promise<void> {
   const t = openTarget({ ...s, localId: undefined })
@@ -377,6 +378,7 @@ async function draw($: any, e: any, st: PaneState) {
     onToggleNotify: () => changePrefs($, st, toggleNotify),
     onToggleAutoOpen: () => changePrefs($, st, toggleAutoOpen),
     onGroupBy: grouping => changePrefs($, st, groupBy(grouping)),
+    onSortBy: by => changePrefs($, st, sortBy(by)),
     onClearDone: () => isDemo ? demoNotice($) : changePrefs($, st, clearDone(visible.filter(s => s.column === 'done'))),
     onRethemeAll: () => isDemo ? demoNotice($) : retheme($, st),
   }

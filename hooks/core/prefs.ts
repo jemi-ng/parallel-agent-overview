@@ -1,4 +1,4 @@
-import type { Grouping } from './group'
+import type { Grouping, SortBy } from './group'
 import type { BoardSession, Column } from './types'
 
 /** A snooze ends at `until`, or for `'change'` once the session leaves `column`. */
@@ -10,18 +10,21 @@ export type Prefs = {
   /** Open the inbox as a small widget whenever a chat starts. */
   autoOpen: boolean
   grouping: Grouping
+  /** Rows and groups: soonest deadline first, or longest waiting first. */
+  sortBy: SortBy
   snoozed: Record<string, Snooze>
   /** When Clear done was pressed, per session id. */
   clearedDone: Record<string, number>
 }
 
-export const DEFAULT_PREFS: Prefs = { notify: true, autoOpen: true, grouping: 'status', snoozed: {}, clearedDone: {} }
+export const DEFAULT_PREFS: Prefs = { notify: true, autoOpen: true, grouping: 'status', sortBy: 'deadline', snoozed: {}, clearedDone: {} }
 
 export const SNOOZE_30_MIN = 30 * 60_000
 export const SNOOZE_2_H = 2 * 60 * 60_000
 
 const COLUMNS: readonly Column[] = ['needs', 'working', 'done']
 const GROUPINGS: readonly Grouping[] = ['status', 'theme', 'project']
+const SORTS: readonly SortBy[] = ['deadline', 'waiting']
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 
 /** Whatever the store holds, as Prefs: missing or malformed parts take their defaults. */
@@ -43,6 +46,7 @@ export function parsePrefs(v: unknown): Prefs {
     notify: o.notify !== false,
     autoOpen: o.autoOpen !== false,
     grouping: GROUPINGS.includes(o.grouping as Grouping) ? (o.grouping as Grouping) : 'status',
+    sortBy: SORTS.includes(o.sortBy as SortBy) ? (o.sortBy as SortBy) : 'deadline',
     snoozed,
     clearedDone,
   }

@@ -404,7 +404,7 @@ export function groupedRows(c: ViewCtx, pool: BoardSession[], column: Column, co
   const { Box } = c.E
   const by = c.prefs.grouping
   if (by === 'status') {
-    return sortRows(pool.filter(s => s.column === column), c.dueOf, c.now).map(s => row(c, s, cols))
+    return sortRows(pool.filter(s => s.column === column), c.dueOf, c.now, c.prefs.sortBy).map(s => row(c, s, cols))
   }
   const groups = groupSessions(pool, by, {
     project: s => projectOf(c, s),
@@ -413,7 +413,7 @@ export function groupedRows(c: ViewCtx, pool: BoardSession[], column: Column, co
       return t ? { key: `t:${t}`, label: t, due: c.dueOf(s) }
         : { key: UNSORTED_KEY, label: NOT_SORTED, due: by === 'theme' ? undefined : c.dueOf(s) }
     },
-  }, c.now)
+  }, c.now, c.prefs.sortBy)
   return groups.filter(g => g.rows[column].length > 0).map(g => (
     <Box flexDirection="column">
       {by === 'theme' ? themeLabel(c, g.key, g.label, scope) : groupLabel(c, g.label)}

@@ -24,7 +24,7 @@ type Seed = Partial<BoardSession> & Pick<BoardSession, 'name' | 'column'> & { pr
 /** Invented sessions only: no name, folder or prompt here comes from anyone's real work. */
 const SEEDS: (Seed & { ago: number })[] = [
   { name: 'Fix flaky upload test', column: 'needs', surface: 'terminal', project: 'photo-app', section: 'Photo app',
-    waitingFor: 'permission prompt', waitingDetail: 'Bash: npm test', ago: 4 * MIN },
+    waitingFor: 'permission prompt', waitingDetail: 'Bash: npm test', ago: 25 * MIN },
   { name: 'Draft cover letter', column: 'needs', surface: 'desktop', project: 'none', section: 'Job hunt',
     waitingFor: 'input needed', waitingDetail: 'Which of the two roles should I lead with?', ago: 11 * MIN },
   { name: 'Add dark mode', column: 'working', surface: 'desktop', project: 'photo-app', section: 'Photo app',

@@ -4,7 +4,7 @@ import {
   EMPTY_COPY, type ViewCtx, countOf, errorLine, footers, groupedRows, headingParts, midnightOf, pulse, row,
 } from './row'
 
-import type { Grouping } from '../core/group'
+import type { Grouping, SortBy } from '../core/group'
 
 export type { Grouping }
 
@@ -18,6 +18,7 @@ export type InboxOpts = {
   onToggleNotify: () => Promise<void> | void
   onToggleAutoOpen: () => Promise<void> | void
   onGroupBy: (grouping: Grouping) => Promise<void> | void
+  onSortBy: (sortBy: SortBy) => Promise<void> | void
   onClearDone: () => Promise<void> | void
   onRethemeAll: () => Promise<void> | void
 }
@@ -28,6 +29,11 @@ const GROUP_OPTIONS: readonly { value: Grouping; label: string }[] = [
   { value: 'status', label: 'Status' },
   { value: 'theme', label: 'Section' },
   { value: 'project', label: 'Folder' },
+]
+
+const SORT_OPTIONS: readonly { value: SortBy; label: string }[] = [
+  { value: 'deadline', label: 'Deadline' },
+  { value: 'waiting', label: 'Waiting time' },
 ]
 
 /** Behind the tab strip: a neutral fill. The terminal draws no alpha, so there the selected tab's chrome alone marks it. */
@@ -52,6 +58,8 @@ export function settings(c: ViewCtx, o: InboxOpts) {
     <Box flexDirection="row" flexWrap="wrap" columnGap={2} alignItems="center" marginBottom={1}>
       <Select key="group-by" label="Group by" options={GROUP_OPTIONS} value={c.prefs.grouping}
         onSelect={(v: string) => o.onGroupBy(GROUP_OPTIONS.find(g => g.value === v)?.value ?? 'status')} />
+      <Select key="sort-by" label="Sort by" options={SORT_OPTIONS} value={c.prefs.sortBy}
+        onSelect={(v: string) => o.onSortBy(SORT_OPTIONS.find(x => x.value === v)?.value ?? 'deadline')} />
       {c.prefs.grouping === 'theme' && (
         <Button key="retheme-all" plain dimColor onPress={o.onRethemeAll}>Re-sort all</Button>
       )}
@@ -95,7 +103,7 @@ export function snoozedList(c: ViewCtx, o: InboxOpts, cols: number) {
         <Button key="toggle-snoozed" plain dimColor onPress={o.onToggleSnoozed}>{`${c.snoozed.length} snoozed`}</Button>
       </Box>
     ),
-    o.isSnoozedOpen && sortRows(c.snoozed, c.dueOf, c.now).map((s: BoardSession) => row(c, s, cols, { isSnoozed: true })),
+    o.isSnoozedOpen && sortRows(c.snoozed, c.dueOf, c.now, c.prefs.sortBy).map((s: BoardSession) => row(c, s, cols, { isSnoozed: true })),
   ]
 }
 

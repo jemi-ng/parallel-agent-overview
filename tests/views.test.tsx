@@ -354,6 +354,30 @@ for (const surface of SURFACES) {
     await again.unmount()
   })
 
+  test(`settings shows Sort by; Waiting time reorders Needs you and persists (${surface})`, async ($, on) => {
+    boot(on)
+    // Pick a database waits 3 min but is due soon; Fix the push hook waits 12 min with no deadline.
+    mem.set('theme:db-pick', { theme: 'Soon', source: 'manual' })
+    mem.set('themeDue:Soon', { due: '2026-12-08', source: 'manual' })
+    const order = async (ui: any) => (await texts(ui))
+      .filter(t => t === 'Pick a database' || t === 'Fix the push hook')
+    const ui: any = await $.ui.mount(pane(surface, 'dock'))
+    expect(await order(ui)).toEqual(['Pick a database', 'Fix the push hook'])
+    await ui.press({ key: 'toggle-settings' })
+    const sel = await ui.find({ key: 'sort-by' })
+    expect(sel?.type).toBe('Select')
+    expect(sel?.props.label).toBe('Sort by')
+    expect(sel?.props.value).toBe('deadline')
+    expect((sel?.props.options as any[]).map(o => o.label)).toEqual(['Deadline', 'Waiting time'])
+    await ui.select({ key: 'sort-by', value: 'waiting' })
+    expect(prefsIn().sortBy).toBe('waiting')
+    await ui.unmount()
+    const again: any = await $.ui.mount(pane(surface, 'dock'))
+    expect(await order(again)).toEqual(['Fix the push hook', 'Pick a database'])
+    expect((await again.find({ key: 'sort-by' }))?.props.value).toBe('waiting')
+    await again.unmount()
+  })
+
   test(`snooze picks store their ends and move the row to N snoozed (${surface})`, async ($, on) => {
     boot(on)
     const ui: any = await $.ui.mount(pane(surface, 'dock'))
@@ -756,7 +780,7 @@ test('a prefs write prunes entries of sessions gone from the snapshot', async ($
   mem.set('prefs', { snoozed: { gone: { until: 'change', column: 'needs' } }, clearedDone: { gone: 1, 'done-1': NOW } })
   const ui: any = await $.ui.mount(pane('terminal', 'dock'))
   await ui.press({ key: 'toggle-notify' })
-  expect(prefsIn()).toEqual({ notify: false, autoOpen: true, grouping: 'status', snoozed: {}, clearedDone: { 'done-1': NOW } })
+  expect(prefsIn()).toEqual({ notify: false, autoOpen: true, grouping: 'status', sortBy: 'deadline', snoozed: {}, clearedDone: { 'done-1': NOW } })
   await ui.unmount()
 })
 

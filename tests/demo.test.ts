@@ -1,5 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 import { demoData } from '../hooks/core/demo'
+import { groupSessions } from '../hooks/core/group'
 
 const NOW = Date.UTC(2026, 11, 9, 4, 0)
 
@@ -36,4 +37,20 @@ test('demo data is made up: no real home folder, ids marked as demo', () => {
     expect(s.id.startsWith('demo-')).toBe(true)
     expect(s.cwd === '/Users/demo' || s.cwd.startsWith('/Users/demo/')).toBe(true)
   }
+})
+
+test('demo shows Sort by: Deadline and Waiting time put different sections first in Needs you', () => {
+  const d = demoData(NOW, '2026-12-09')
+  const lookup = {
+    project: (s: any) => d.snapshot.projects[s.id]!,
+    theme: (s: any) => {
+      const t = d.themes.themes[s.id]!.theme
+      const due = d.themes.dues[t]
+      return { key: t, label: t, due: due && 'due' in due ? due.due : undefined }
+    },
+  }
+  const needs = d.snapshot.sessions.filter(s => s.column === 'needs')
+  const first = (by: 'deadline' | 'waiting') => groupSessions(needs, 'theme', lookup, NOW, by)[0]!.label
+  expect(first('deadline')).toBe('Job hunt')
+  expect(first('waiting')).toBe('Photo app')
 })
