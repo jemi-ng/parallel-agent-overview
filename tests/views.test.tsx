@@ -739,6 +739,16 @@ const DEMO_LINE = 'Demo: made-up sessions. Type /inbox demo to go back.'
 const newThemeValue = async (ui: any, key: string) =>
   ((await ui.find({ key }))?.props.options as any[]).find(o => o.label === 'New section…')?.value
 
+test('a fallback section follows the folder label as it is now, not as it was stored', async ($, on) => {
+  boot(on, { ...snapshot, projects: { ...snapshot.projects, 'done-1': { key: 'none', label: 'No folder' } } })
+  seedThemes('theme')
+  mem.set('theme:done-1', { theme: 'jemi', source: 'fallback', attempts: 3 })
+  const ui: any = await $.ui.mount(pane('desktop', 'full', 160))
+  expect(await ui.find({ type: 'Text', text: 'jemi' })).toBeUndefined()
+  expect(await ui.find({ text: 'No folder' })).toBeDefined()
+  await ui.unmount()
+})
+
 for (const surface of SURFACES) {
   test(`every row has a Theme select: current theme, the themes, then New theme… (${surface})`, async ($, on) => {
     boot(on)

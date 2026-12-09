@@ -1,3 +1,4 @@
+import { projectFor } from './core/group'
 import type { On } from 'claude-code'
 import { openTarget } from './core/open'
 import { SNOOZE_2_H, SNOOZE_30_MIN, applyPrefs, needsCount, type Prefs } from './core/prefs'
@@ -314,8 +315,16 @@ async function draw($: any, e: any, st: PaneState) {
   const now = Number(await $.clock.now())
   const { snapshot, themes, groupNames, sectionOf, prefs } = await boardData($, st, now)
   const dues = duesOf(themes)
+  // A fallback section is the session's folder: read the label as it is now, so a renamed one (a home folder) follows.
+  const sectionOfSession = (s: BoardSession) => {
+    const t = themes.themes[s.id]
+    return t?.source === 'fallback' ? snapshot.projects[s.id]?.label ?? projectFor(s.cwd, null).label : t?.theme
+  }
   const themeNames = [...new Set([
-    ...Object.values(themes.themes).map(t => t.theme),
+    ...Object.entries(themes.themes).map(([id, t]) => {
+      const s = snapshot.sessions.find(x => x.id === id)
+      return s ? sectionOfSession(s) ?? t.theme : t.theme
+    }),
     ...(Array.isArray(groupNames) ? groupNames.filter((g): g is string => typeof g === 'string' && g !== '') : []),
   ])]
     .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }))
@@ -337,7 +346,7 @@ async function draw($: any, e: any, st: PaneState) {
     onStartPick: (s, kind) => startPick($, st, s.id, kind),
     onCancelPick: () => startPick($, st, null, 'theme'),
     onUnsnooze: s => isDemo ? demoNotice($) : changePrefs($, st, unsnooze(s)),
-    themeOf: s => themes.themes[s.id]?.theme,
+    themeOf: sectionOfSession,
     overriddenAppSection: s => {
       const app = sectionOf[s.id]
       return app && themes.themes[s.id]?.source !== 'group' ? app : undefined
