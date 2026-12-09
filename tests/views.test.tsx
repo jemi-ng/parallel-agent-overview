@@ -35,7 +35,13 @@ function boot(on: any, seed: Snapshot | null = snapshot) {
     mem.set(e.key, JSON.parse(JSON.stringify(e.value)))
     return { value: e.ifVersion !== undefined ? { isSet: true, version: vers.get(e.key) } : undefined }
   })
-  on('store.delete', (_$: any, e: any) => { mem.delete(e.key); vers.delete(e.key); return { value: undefined } })
+  on('store.delete', (_$: any, e: any) => {
+    if (e.ifVersion !== undefined && version(e.key) !== e.ifVersion) {
+      return { value: { isDeleted: false, version: version(e.key) } }
+    }
+    mem.delete(e.key); vers.delete(e.key)
+    return { value: e.ifVersion !== undefined ? { isDeleted: true, version: 0 } : undefined }
+  })
   on('store.keys', () => ({ value: [...mem.keys()] }))
   on('session.id', () => ({ value: 'me' }))
   on('session.start', (_$: any, e: any) => ({ cwd: e.cwd }))

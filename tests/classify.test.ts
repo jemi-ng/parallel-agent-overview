@@ -28,7 +28,12 @@ function fake() {
         mem.set(k, { value: JSON.parse(JSON.stringify(v)), version: ++ver })
         return o ? { isSet: true, version: ver } : undefined
       },
-      delete: async (k: string) => { mem.delete(k) },
+      delete: async (k: string, o?: { ifVersion: number }) => {
+        const h = mem.get(k)
+        if (o && (h?.version ?? 0) !== o.ifVersion) return { isDeleted: false, version: h?.version ?? 0 }
+        mem.delete(k)
+        return o ? { isDeleted: true, version: 0 } : undefined
+      },
       keys: async () => [...mem.keys()],
     },
     env: { get: async (n: string) => (n === 'HOME' ? HOME : null) },
@@ -248,6 +253,20 @@ test('Re-theme all drops every theme but the hand-set ones', async () => {
   put('themeDue:Job hunt', { due: '2027-01-15', source: 'auto' })
   await rethemeAll($)
   expect([...mem.keys()].sort()).toEqual(['theme:b', 'themeDue:Job hunt'])
+})
+
+test('Re-sort all keeps a hand pick made while it runs', async () => {
+  const $ = fake()
+  put('theme:a', { theme: 'Job hunt', source: 'auto' })
+  const get = $.store.get
+  // Another pane picks a section by hand right after Re-sort all reads theme:a.
+  $.store.get = async (k: string, o?: any) => {
+    const r = await get(k, o)
+    if (k === 'theme:a' && o?.isVersioned) put('theme:a', { theme: 'Mine', source: 'manual' })
+    return r
+  }
+  await rethemeAll($)
+  expect((mem.get('theme:a') as any)?.value).toEqual({ theme: 'Mine', source: 'manual' })
 })
 
 test('/inbox rules copies the example when missing and never overwrites', async () => {

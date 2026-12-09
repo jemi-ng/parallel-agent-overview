@@ -147,13 +147,16 @@ export async function clearThemeDeadline($: any, theme: string): Promise<void> {
   await $.store.set(THEME_DUE_PREFIX + theme, { cleared: true, source: 'manual' } satisfies ThemeDue)
 }
 
-/** Drop every theme not set by hand, so the classifier sorts those sessions again. */
+/**
+ * Drop every theme not set by hand, so the classifier sorts those sessions again. Each key is read with its
+ * version and deleted only at that version, so a hand pick made meanwhile in another pane stays.
+ */
 export async function rethemeAll($: any): Promise<void> {
-  const state = await readThemeState($)
   for (const key of (await $.store.keys()) as string[]) {
     if (!key.startsWith(THEME_PREFIX)) continue
-    if (state.themes[key.slice(THEME_PREFIX.length)]?.source === 'manual') continue
-    await $.store.delete(key)
+    const held = (await $.store.get(key, { isVersioned: true })) as { value: ThemeEntry | undefined; version: number }
+    if (held.value?.source === 'manual') continue
+    await $.store.delete(key, { ifVersion: held.version })
   }
 }
 
