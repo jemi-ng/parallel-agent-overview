@@ -71,7 +71,7 @@ async function classifyOne($: any, s: BoardSession, project: string, themes: str
   // A write missed means the theme changed meanwhile (a hand-set one): that one stands.
   const res = await $.store.set(key, entry, { ifVersion: held.version })
   if (!res?.isSet) return
-  if (!themes.includes(entry.theme)) themes.push(entry.theme)
+  if (entry.source !== 'fallback' && !themes.includes(entry.theme)) themes.push(entry.theme)
   if (answer?.due) await offerDue($, answer.theme, answer.due)
 }
 
@@ -118,7 +118,8 @@ export async function classifyPending($: any, snapshot: Snapshot, today: string,
   const state = await readThemeState($)
   const pending = snapshot.sessions.filter(s => isUnthemed(state.themes[s.id])).slice(0, PER_POLL)
   if (pending.length === 0) return
-  const themes = [...new Set([...groups.names, ...Object.values(state.themes).map(e => e.theme)])]
+  // A fallback is only a folder label (`No folder`): offering it would invite a catch-all.
+  const themes = [...new Set([...groups.names, ...Object.values(state.themes).filter(e => e.source !== 'fallback').map(e => e.theme)])]
   const rules = await readRules($)
   for (const s of pending) {
     const project = snapshot.projects[s.id]?.label ?? projectFor(s.cwd, null).label

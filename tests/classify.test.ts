@@ -273,3 +273,15 @@ test('localDay is the local calendar date', () => {
   const d = new Date(2026, 11, 9, 23, 30)
   expect(localDay(d.getTime())).toBe('2026-12-09')
 })
+
+test('folder fallbacks are never offered as themes, stored or just made', async () => {
+  const $ = fake()
+  put('theme:a', { theme: 'No folder', source: 'fallback', attempts: 3 })
+  put('theme:b', { theme: 'Job hunt', source: 'auto' })
+  replies = [{ isAnswered: true, text: '{"theme": null}' }]
+  await classifyPending($, snap([s('a'), s('b'), s('c', { cwd: '/Users/me/code/gamma' }), s('d')]), TODAY)
+  expect(prompts.length).toBe(2)
+  expect(prompts[0]).not.toContain('- No folder')
+  expect(prompts[1]).not.toContain('- gamma')
+  expect(prompts[1]).toContain('- Job hunt')
+})
