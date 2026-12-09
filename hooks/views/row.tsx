@@ -52,6 +52,8 @@ export type ViewCtx = {
   snoozed: BoardSession[]
   /** No session at all, before snoozes and Clear done hide any. */
   isEmpty: boolean
+  /** Drawing `/inbox demo`'s made-up sessions: a footer line says so. */
+  isDemo?: boolean
   prefs: Prefs
   dueOf: (s: BoardSession) => string | undefined
   onOpen: (s: BoardSession) => void
@@ -98,6 +100,7 @@ export const themeValue = (theme: string): string => `theme:${theme}`
 /** The theme a Theme select value names, or null for `New theme…`. */
 export const themeFromValue = (value: string): string | null => (value.startsWith('theme:') ? value.slice(6) : null)
 export const NOT_SORTED = 'Not sorted yet'
+export const DEMO_LINE = 'Demo: made-up sessions. Type /inbox demo to go back.'
 export const DEADLINE_ERROR = 'Use a date like Dec 20.'
 
 export type RowOpts = {
@@ -412,9 +415,10 @@ export function footers(c: ViewCtx) {
   const { Box, Text } = c.E
   const isUnknown = !hasHover(c) && c.snapshot.sessions.some(s => s.isUnknown)
   const isHistoryMissing = c.snapshot.appSource === 'unavailable'
-  if (!isUnknown && !isHistoryMissing) return null
+  if (!isUnknown && !isHistoryMissing && !c.isDemo) return null
   return (
     <Box flexDirection="column" marginTop={1}>
+      {c.isDemo && <Text dimColor>{DEMO_LINE}</Text>}
       {isUnknown && <Text dimColor>? {UNKNOWN_COPY}</Text>}
       {isHistoryMissing && <Text dimColor>{HISTORY_COPY}</Text>}
     </Box>

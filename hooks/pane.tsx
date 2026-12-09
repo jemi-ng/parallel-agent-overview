@@ -2,7 +2,7 @@ import type { On } from 'claude-code'
 import { openTarget } from './core/open'
 import { SNOOZE_2_H, SNOOZE_30_MIN, applyPrefs, needsCount, type Prefs } from './core/prefs'
 import type { BoardSession, Column, Snapshot } from './core/types'
-import { PANES_PREFIX, duesOf, readPrefs, readSnapshot, readThemeState, updatePrefs } from './store'
+import { PANES_PREFIX, duesOf, readPrefs, readSnapshot, readThemeState, updatePrefs, type ThemeState } from './store'
 import { localDay, normalizeThemeName, parseDeadline, dueDate } from './core/themes'
 import { APP_GROUPS_KEY, APP_SECTION_OF_KEY, clearThemeDeadline, followAppSection, ensureRules, rethemeAll, setSessionTheme, setThemeDeadline } from './themes'
 import { FOLLOW_APP, UNSORTED_VALUE, themeFromValue, type SnoozeFor, type ThemeEdit, type ViewCtx } from './views/row'
@@ -10,6 +10,7 @@ import { inboxView, type Grouping } from './views/inbox'
 import { boardView } from './views/board'
 import { widgetView } from './views/widget'
 import { evalAnswer } from './eval'
+import { demoData } from './core/demo'
 
 export const PANE = 'agent-inbox'
 const TITLE = 'Agent inbox'
@@ -27,6 +28,8 @@ type PaneState = {
   seen: string | null
   /** The theme and deadline editors open in this pane. */
   edit: ThemeEdit
+  /** `/inbox demo`: this chat's views draw made-up sessions and save nothing. */
+  isDemo: boolean
 }
 
 const EMPTY: Snapshot = { at: 0, sessions: [], projects: {} }
@@ -37,6 +40,7 @@ async function openPane($: any, isFull: boolean): Promise<void> {
 
 /** Badge and redraw when the snapshot changed. */
 async function refresh($: any, st: PaneState): Promise<void> {
+  if (st.isDemo) return
   try {
     const snap = await readSnapshot($)
     const prefs = await readPrefs($)
@@ -217,20 +221,72 @@ async function openSession($: any, s: BoardSession): Promise<void> {
   }
 }
 
-async function draw($: any, e: any, st: PaneState) {
-  const snapshot = (await readSnapshot($)) ?? EMPTY
-  const themes = await readThemeState($)
-  const dues = duesOf(themes)
-  const groupNames = await $.store.get(APP_GROUPS_KEY)
+/** In demo, close any open editor and say nothing was saved. */
+function demoPick($: any, st: PaneState): void {
+  st.edit.picking = null
+  st.edit.newThemeFor = null
+  st.edit.deadline = null
+  demoNotice($)
+  $.ui.invalidate('ui.render')
+}
+
+export const DEMO_ON = 'Showing made-up sessions in this chat. Type /inbox demo again to go back.'
+export const DEMO_OFF = 'Back to your sessions.'
+
+/** `/inbox demo`: swap this chat's views to made-up sessions, or back; open the inbox to show them. */
+async function toggleDemo($: any, st: PaneState): Promise<string> {
+  st.isDemo = !st.isDemo
+  st.tab = null
+  st.seen = null
+  st.edit = { picking: null, newThemeFor: null, deadline: null, deadlineText: '', isDeadlineInvalid: false }
+  if (st.isDemo) {
+    const now = Number(await $.clock.now())
+    const d = demoData(now, localDay(now))
+    const n = d.snapshot.sessions.filter(s => s.column === 'needs').length
+    $.ui.status(`${n} need you`)
+  } else {
+    await refresh($, st)
+  }
+  $.ui.invalidate('ui.render')
+  await openPane($, false)
+  return st.isDemo ? DEMO_ON : DEMO_OFF
+}
+
+type BoardData = { snapshot: Snapshot; themes: ThemeState; groupNames: unknown; sectionOf: Record<string, string>; prefs: Prefs }
+
+/** What the views draw: the shared store's, or `/inbox demo`'s made-up sessions (with the real Group by). */
+async function boardData($: any, st: PaneState, now: number): Promise<BoardData> {
+  const prefs = await readPrefs($)
+  if (st.isDemo) {
+    const d = demoData(now, localDay(now))
+    return { snapshot: d.snapshot, themes: d.themes, groupNames: d.appGroups, sectionOf: d.sectionOf,
+      prefs: { ...prefs, snoozed: {}, clearedDone: {} } }
+  }
   const heldOf = await $.store.get(APP_SECTION_OF_KEY)
-  const sectionOf: Record<string, string> = heldOf && typeof heldOf === 'object' ? heldOf as Record<string, string> : {}
+  return {
+    snapshot: (await readSnapshot($)) ?? EMPTY,
+    themes: await readThemeState($),
+    groupNames: await $.store.get(APP_GROUPS_KEY),
+    sectionOf: heldOf && typeof heldOf === 'object' ? heldOf as Record<string, string> : {},
+    prefs,
+  }
+}
+
+/** In demo, a change is shown as not saved instead of written. */
+function demoNotice($: any): void {
+  $.ui.toast('Demo: changes are not saved.')
+}
+
+async function draw($: any, e: any, st: PaneState) {
+  const now = Number(await $.clock.now())
+  const { snapshot, themes, groupNames, sectionOf, prefs } = await boardData($, st, now)
+  const dues = duesOf(themes)
   const themeNames = [...new Set([
     ...Object.values(themes.themes).map(t => t.theme),
     ...(Array.isArray(groupNames) ? groupNames.filter((g): g is string => typeof g === 'string' && g !== '') : []),
   ])]
     .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }))
-  const prefs = await readPrefs($)
-  const now = Number(await $.clock.now())
+  const isDemo = st.isDemo
   const { visible, snoozed } = applyPrefs(snapshot.sessions, prefs, now)
   const c: ViewCtx = {
     E: $.ui.resolve(e),
@@ -240,13 +296,14 @@ async function draw($: any, e: any, st: PaneState) {
     snapshot: { ...snapshot, sessions: visible },
     snoozed,
     isEmpty: snapshot.sessions.length === 0,
+    isDemo,
     prefs,
     dueOf: s => dues[s.id],
-    onOpen: s => { void openSession($, s) },
-    onSnooze: (s, until) => { st.edit.picking = null; return changePrefs($, st, snoozeTo(s, until)) },
+    onOpen: s => { if (isDemo) demoNotice($); else void openSession($, s) },
+    onSnooze: (s, until) => { st.edit.picking = null; if (isDemo) { demoNotice($); $.ui.invalidate('ui.render'); return } return changePrefs($, st, snoozeTo(s, until)) },
     onStartPick: (s, kind) => startPick($, st, s.id, kind),
     onCancelPick: () => startPick($, st, null, 'theme'),
-    onUnsnooze: s => changePrefs($, st, unsnooze(s)),
+    onUnsnooze: s => isDemo ? demoNotice($) : changePrefs($, st, unsnooze(s)),
     themeOf: s => themes.themes[s.id]?.theme,
     overriddenAppSection: s => {
       const app = sectionOf[s.id]
@@ -255,13 +312,13 @@ async function draw($: any, e: any, st: PaneState) {
     themeNames,
     themeDueOf: theme => dueDate(themes.dues[theme]),
     edit: st.edit,
-    onPickTheme: (s, value) => pickTheme($, st, s, value),
-    onNewTheme: (s, text) => newTheme($, st, s, text, themeNames),
+    onPickTheme: (s, value) => isDemo ? demoPick($, st) : pickTheme($, st, s, value),
+    onNewTheme: (s, text) => isDemo ? demoPick($, st) : newTheme($, st, s, text, themeNames),
     onEditDeadline: (theme, scope) => editDeadline($, st, theme, scope),
     onDeadlineText: text => { st.edit.deadlineText = text },
-    onSaveDeadline: text => saveDeadline($, st, text),
+    onSaveDeadline: text => isDemo ? demoPick($, st) : saveDeadline($, st, text),
     onCancelDeadline: () => cancelDeadline($, st),
-    onClearDeadline: theme => clearDeadline($, st, theme),
+    onClearDeadline: theme => isDemo ? demoNotice($) : clearDeadline($, st, theme),
   }
   const placement = e.props?.placement
   if (placement === 'widget') return widgetView(c, () => { void openPane($, false) })
@@ -279,8 +336,8 @@ async function draw($: any, e: any, st: PaneState) {
     onToggleNotify: () => changePrefs($, st, toggleNotify),
     onToggleAutoOpen: () => changePrefs($, st, toggleAutoOpen),
     onGroupBy: grouping => changePrefs($, st, groupBy(grouping)),
-    onClearDone: () => changePrefs($, st, clearDone(visible.filter(s => s.column === 'done'))),
-    onRethemeAll: () => retheme($, st),
+    onClearDone: () => isDemo ? demoNotice($) : changePrefs($, st, clearDone(visible.filter(s => s.column === 'done'))),
+    onRethemeAll: () => isDemo ? demoNotice($) : retheme($, st),
   })
 }
 
@@ -306,7 +363,7 @@ async function openWidget($: any): Promise<void> {
 /** `/inbox`, `/inbox board`, `/inbox rules`, `/inbox eval`, the pane in its three seats, the badge and the pane heartbeat. */
 export function registerPane(on: On): void {
   const st: PaneState = {
-    tab: null, isSettingsOpen: false, isSnoozedOpen: false, isBeating: false, seen: null,
+    tab: null, isSettingsOpen: false, isSnoozedOpen: false, isBeating: false, seen: null, isDemo: false,
     edit: { picking: null, newThemeFor: null, deadline: null, deadlineText: '', isDeadlineInvalid: false },
   }
   let started = false
@@ -335,6 +392,7 @@ export function registerPane(on: On): void {
     const arg = (e.args ?? '').trim().toLowerCase()
     if (arg === 'rules') return { text: await rulesAnswer($), isTextDisplayOnly: true }
     if (arg === 'eval') return { text: await evalAnswer($), isTextDisplayOnly: true }
+    if (arg === 'demo') return { text: await toggleDemo($, st), isTextDisplayOnly: true }
     await openPane($, arg === 'board')
     return {}
   })

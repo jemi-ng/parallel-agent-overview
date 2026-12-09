@@ -534,6 +534,36 @@ test('/inbox opens the dock pane and /inbox board opens it full', async ($, on) 
   ])
 })
 
+test('/inbox demo swaps in made-up sessions with a demo line; again goes back; picks save nothing', async ($, on) => {
+  boot(on)
+  await $.session.start({ cwd: '/Users/me/code/x', surface: 'desktop', isInteractive: true })
+  const r: any = await $.command.run({ command: 'inbox', args: 'demo' } as any)
+  expect(r.text).toBe(DEMO_ON)
+  expect(r.isTextDisplayOnly).toBe(true)
+  const ui: any = await $.ui.mount(pane('desktop', 'dock'))
+  expect(await ui.find({ text: 'Fix the push hook' })).toBeUndefined()
+  expect(await ui.find({ text: DEMO_LINE })).toBeDefined()
+  expect(statuses.at(-1)).toBe('2 need you')
+  await ui.unmount()
+  const board: any = await $.ui.mount(pane('desktop', 'full'))
+  expect(await board.find({ text: DEMO_LINE })).toBeDefined()
+  await board.unmount()
+  const ui2: any = await $.ui.mount(pane('desktop', 'dock'))
+  // A pick in demo writes nothing to the store.
+  const row = (await ui2.drawn())
+  const pick = JSON.stringify(row).match(/"pick-theme-(demo-[a-z0-9-]+)"/)
+  expect(pick).not.toBeNull()
+  await ui2.press({ key: `pick-theme-${pick![1]}` })
+  const first = (await ui2.find({ key: `theme-${pick![1]}` }))!.props.options[0].value
+  await ui2.select({ key: `theme-${pick![1]}`, value: first })
+  expect([...mem.keys()].some(k => k.startsWith('theme:demo-'))).toBe(false)
+  const back: any = await $.command.run({ command: 'inbox', args: 'demo' } as any)
+  expect(back.text).toBe(DEMO_OFF)
+  expect(await ui2.find({ text: DEMO_LINE })).toBeUndefined()
+  expect(await ui2.find({ text: 'Fix the push hook' })).toBeDefined()
+  await ui2.unmount()
+})
+
 test('a chat opens the inbox as a small widget when it starts', async ($, on) => {
   boot(on)
   await $.session.start({ cwd: '/Users/me/code/x', surface: 'desktop', isInteractive: true })
@@ -683,6 +713,9 @@ function seedThemes(grouping: 'status' | 'theme' = 'theme') {
 }
 
 const FOLLOW_APP = 'follow-app'
+const DEMO_ON = 'Showing made-up sessions in this chat. Type /inbox demo again to go back.'
+const DEMO_OFF = 'Back to your sessions.'
+const DEMO_LINE = 'Demo: made-up sessions. Type /inbox demo to go back.'
 
 const newThemeValue = async (ui: any, key: string) =>
   ((await ui.find({ key }))?.props.options as any[]).find(o => o.label === 'New section…')?.value
