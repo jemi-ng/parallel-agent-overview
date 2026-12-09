@@ -40,7 +40,7 @@ function boot(on: any, now = 1000, sessionId = 'me') {
     return { value: { isAnswered: true, text: '{"theme": "Work", "due": null}', usage: {} } }
   })
   // No user rules file on the test machine's behalf.
-  on('fs.exists', (_$: any, e: any, next: any) => (e.path.includes('/.claude/skills/') ? { value: false } : next(e)))
+  on('fs.exists', (_$: any, e: any, next: any) => (e.path.includes('/.claude/skills/') || e.path.startsWith('/Users/me/') ? { value: false } : next(e)))
   on('process.run', (_$: any, e: any) => {
     if (e.argv[0] === 'git') return { value: { exitCode: 128, stdout: '', stderr: 'not a repo' } }
     if (runs === 'throw') throw new Error('ENOENT')
@@ -267,4 +267,29 @@ test('a session that does not lead classifies nothing', async ($, on) => {
   await $.session.start({ cwd: '/Users/me/code/x', surface: 'terminal', isInteractive: true })
   await clock.advance(60_000)
   expect(prompts).toEqual([])
+})
+
+test('the leader drops sections of sessions gone from the list, but not hand-picked ones', async ($, on) => {
+  const clock = boot(on, 10_000)
+  // Readable app history: HOME set and no desktop app folder.
+  on('env.get', (_$: any, e: any, next: any) => (e.name === 'HOME' ? { value: '/Users/me' } : next(e)))
+  mem.set('theme:gone-auto', { version: 1, value: { theme: 'Old', source: 'auto' } })
+  mem.set('theme:gone-manual', { version: 1, value: { theme: 'Mine', source: 'manual' } })
+  mem.set('theme:3f6c1a52-7d0e-4b8a-9c21-5e4a8f10b6d3', { version: 1, value: { theme: 'Live', source: 'auto' } })
+  await $.session.start({ cwd: '/Users/me/code/x', surface: 'terminal', isInteractive: true })
+  await clock.advance(15_000)
+  expect(get('theme:gone-auto')).toBeUndefined()
+  expect(get('theme:gone-manual')).toEqual({ theme: 'Mine', source: 'manual' })
+  expect(get('theme:3f6c1a52-7d0e-4b8a-9c21-5e4a8f10b6d3')).toEqual({ theme: 'Live', source: 'auto' })
+})
+
+test('sections are kept while the app history cannot be read', async ($, on) => {
+  const clock = boot(on, 10_000)
+  const old = appFs.exists
+  appFs.exists = async () => { throw new Error('EACCES') }
+  mem.set('theme:gone-auto', { version: 1, value: { theme: 'Old', source: 'auto' } })
+  await $.session.start({ cwd: '/Users/me/code/x', surface: 'terminal', isInteractive: true })
+  await clock.advance(15_000)
+  appFs.exists = old
+  expect(get('theme:gone-auto')).toEqual({ theme: 'Old', source: 'auto' })
 })

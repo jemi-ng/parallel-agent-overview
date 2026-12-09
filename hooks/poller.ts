@@ -9,7 +9,7 @@ import type { Snapshot } from './core/types'
 import { isSnoozed } from './core/prefs'
 import { classifyPending } from './themes'
 import { localDay } from './core/themes'
-import { LEASE_KEY, PANES_PREFIX, SNAPSHOT_KEY, readPrefs, readRecords, readSnapshot, recKey, updatePrefs } from './store'
+import { LEASE_KEY, PANES_PREFIX, SNAPSHOT_KEY, THEME_PREFIX, readPrefs, readRecords, readSnapshot, readThemeState, recKey, updatePrefs } from './store'
 
 /** Kept in one place: PATH inside the desktop app may differ from a terminal's. */
 const CLAUDE_BIN = 'claude'
@@ -68,11 +68,19 @@ export async function pollOnce($: any, now: number): Promise<Snapshot> {
   return snapshot
 }
 
-/** Drop records of sessions gone from the list whose last update is over 24 h old. */
+/**
+ * Drop records of sessions gone from the list whose last update is over 24 h old, and the sections of
+ * sessions gone from it, so ended ones leave the picker. Hand-picked sections stay, and nothing goes
+ * while the app history can't be read, as its sessions are missing then rather than gone.
+ */
 async function prune($: any, snapshot: Snapshot, now: number): Promise<void> {
   const live = new Set(snapshot.sessions.map(s => s.id))
   for (const [id, rec] of Object.entries(await readRecords($))) {
     if (!live.has(id) && now - rec.updatedAt > PRUNE_AFTER_MS) await $.store.delete(recKey(id))
+  }
+  if (snapshot.appSource === 'unavailable') return
+  for (const [id, entry] of Object.entries((await readThemeState($)).themes)) {
+    if (!live.has(id) && entry.source !== 'manual') await $.store.delete(THEME_PREFIX + id)
   }
 }
 
