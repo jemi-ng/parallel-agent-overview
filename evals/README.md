@@ -47,4 +47,21 @@ The last line is **PASS** when section accuracy *with the example rules* is at l
 
 ## Results
 
-> **Placeholder: not yet run.** The numbers from a real `/inbox eval` run go here, with the date and the Claude Code version. No numbers have been filled in yet.
+Three runs on 2026-12-09 with Claude Code 2.1.335 and Haiku, run headlessly with `claude -p "/inbox eval"`.
+
+| Run | Section accuracy, no rules | Section accuracy, example rules | Deadline accuracy (both) | Result |
+|---|---|---|---|---|
+| 1 | 95% (19/20) | 100% (20/20) | 100% (6/6) | PASS |
+| 2 | 90% (18/20) | 100% (20/20) | 100% (6/6) | PASS |
+| 3 | 90% (18/20) | 100% (20/20) | 100% (6/6) | PASS |
+
+One run took about 8,100 tokens without rules and 16,100 with them, since the rules make each prompt longer.
+
+**What missed without rules:**
+- **#18, "Quick question" (boiling an egg):** coined a new section, Cooking, in all three runs. Only the rule "quick one-off questions go under Learning" decides it.
+- **#11, "Agent Inbox demo thumbnail":** went to Agent inbox in two of three runs, following the folder name. The rule "thumbnails go under YouTube" decides it.
+
+**What this says:**
+- The example rules fixed every miss, and dates were never wrong.
+- Only two of the three cases meant to be decided by rules actually needed them. Without rules, Haiku already filed the cover letter for a YouTube job under Job hunt every time. A harder set would add more cases where the folder and the topic disagree.
+- 20 cases is small: one miss moves accuracy by 5 points. Read these numbers as a check that it works and a guard against regressions, not as a benchmark.
