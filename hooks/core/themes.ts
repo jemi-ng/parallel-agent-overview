@@ -192,3 +192,17 @@ export function localDay(now: number): string {
   const d = new Date(now)
   return `${pad(d.getFullYear(), 4)}-${pad(d.getMonth() + 1, 2)}-${pad(d.getDate(), 2)}`
 }
+
+/** `YYYY-MM` moved by `delta` months. */
+export function shiftMonth(month: string, delta: number): string {
+  const total = +month.slice(0, 4) * 12 + (+month.slice(5, 7) - 1) + delta
+  return `${pad(Math.floor(total / 12), 4)}-${pad((total % 12 + 12) % 12 + 1, 2)}`
+}
+
+/** A month as six Sunday-first weeks of ISO dates, the first and last padded with the months around it. */
+export function monthGrid(month: string): string[][] {
+  const first = new Date(Date.UTC(+month.slice(0, 4), +month.slice(5, 7) - 1, 1))
+  const start = Date.UTC(first.getUTCFullYear(), first.getUTCMonth(), 1 - first.getUTCDay())
+  const day = (i: number) => new Date(start + i * 86_400_000).toISOString().slice(0, 10)
+  return Array.from({ length: 6 }, (_, w) => Array.from({ length: 7 }, (_, d) => day(w * 7 + d)))
+}

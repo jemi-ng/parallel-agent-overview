@@ -98,7 +98,7 @@ A session's section comes from, in order of precedence:
 
 **Rules.** Type `/inbox rules` to create your rules file at `~/.claude/skills/agent-inbox-themes/SKILL.md`, copied from [the example](examples/agent-inbox-themes/SKILL.md). Write one plain-English rule per line, such as "Video scripts, thumbnails and channel ideas go under YouTube." Haiku reads them for every session it sorts. With no file, Haiku sorts on its own judgement.
 
-**Deadlines.** When a session's name or first prompt states a deadline ("due Friday", "by Jan 15"), Haiku extracts it and sets it on the section. Sessions sort by their section's deadline, soonest first. Within 3 days the tag turns red (`due in 2 days`, `due today`, `overdue`). Hover a section label for **Set deadline** or **Clear deadline**, and type a date like `Dec 20`, `20 Dec` or `2026-12-20`. A deadline you set or clear by hand wins over an extracted one.
+**Deadlines.** When a session's name or first prompt states a deadline ("due Friday", "by Jan 15"), Haiku extracts it and sets it on the section. Sessions sort by their section's deadline, soonest first. Within 3 days the tag turns red (`due in 2 days`, `due today`, `overdue`). Hover a section label for **Set deadline** or **Clear deadline**. Set deadline opens a month calendar: click a day, or type a date like `Dec 20`, `20 Dec` or `2026-12-20`. A deadline you set or clear by hand wins over an extracted one.
 
 **Re-sort all** (in settings, when grouping by Section) clears every section you didn't pick by hand, so Haiku sorts those sessions again with your current rules.
 

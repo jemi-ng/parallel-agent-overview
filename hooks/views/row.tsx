@@ -2,6 +2,7 @@ import { dueLabel, shortAge, truncate, waitingText } from '../core/format'
 import { groupSessions, projectFor, sortRows } from '../core/group'
 import { surfaceLabel, type Prefs } from '../core/prefs'
 import type { BoardSession, Column, Snapshot } from '../core/types'
+import { localDay, monthGrid, shiftMonth } from '../core/themes'
 
 /** How far a desktop draws a plain Button's text in from its edge, in cells: its native button's padding. */
 export const BUTTON_INSET = 0.5
@@ -77,6 +78,7 @@ export type ViewCtx = {
   onDeadlineText: (text: string) => void
   onSaveDeadline: (text: string) => Promise<void> | void
   onCancelDeadline: () => void
+  onShowMonth: (month: string) => void
   onClearDeadline: (theme: string) => Promise<void> | void
 }
 
@@ -88,6 +90,8 @@ export type ThemeEdit = {
   deadline: { theme: string; scope: string } | null
   deadlineText: string
   isDeadlineInvalid: boolean
+  /** The month the deadline calendar shows, `YYYY-MM`; this month when unset. */
+  month?: string
 }
 
 /** Theme select values: `theme:<name>` per theme, so no name can collide with `new` for `New theme…`. */
@@ -310,13 +314,55 @@ function deadlineButton(c: ViewCtx, theme: string, scope: string, due: string | 
   )
 }
 
-/** The deadline editor in place of the button: a date, Save and Cancel, and the error under them. */
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+const WEEKDAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S']
+/** Wide enough for a two-digit day button and its gap, so the weeks line up. */
+const DAY_WIDTH = 5
+
+/**
+ * A month of day buttons, Sunday first: pressing a day saves it. Every day is a plain button, so the weeks keep
+ * one height: today bold and underlined, the days of the months around it dim, past days dim text that can't be
+ * picked, and a blank line between weeks. Amber and red stay for Needs you and due soon.
+ */
+function calendar(c: ViewCtx) {
+  const { Box, Text, Button } = c.E
+  const today = localDay(c.now)
+  const month = c.edit.month ?? today.slice(0, 7)
+  const cell = (child: unknown, key?: string) => <Box key={key} width={DAY_WIDTH} flexShrink={0} justifyContent="center">{child}</Box>
+  const day = (iso: string) => {
+    const label = String(+iso.slice(8))
+    if (iso < today) return cell(<Text dimColor>{label}</Text>, `past-${iso}`)
+    return cell(
+      <Button key={`day-${iso}`} plain dimColor={iso.slice(0, 7) !== month} onPress={() => c.onSaveDeadline(iso)}>
+        {iso === today ? <Text weight="bold" underline>{label}</Text> : label}
+      </Button>,
+    )
+  }
+  return (
+    <Box flexDirection="column" width={DAY_WIDTH * 7}>
+      <Box flexDirection="row" alignItems="center" marginBottom={1}>
+        <Box flexGrow={1}><Text weight="semibold">{`${MONTH_NAMES[+month.slice(5, 7) - 1]} ${month.slice(0, 4)}`}</Text></Box>
+        <Box flexDirection="row" columnGap={2}>
+          <Button key="month-prev" plain onPress={() => c.onShowMonth(shiftMonth(month, -1))}>‹</Button>
+          <Button key="month-next" plain onPress={() => c.onShowMonth(shiftMonth(month, 1))}>›</Button>
+        </Box>
+      </Box>
+      <Box key="calendar-weeks" flexDirection="column" rowGap={1}>
+        <Box flexDirection="row">{WEEKDAYS.map(w => cell(<Text dimColor>{w}</Text>))}</Box>
+        {monthGrid(month).map(week => <Box flexDirection="row">{week.map(day)}</Box>)}
+      </Box>
+    </Box>
+  )
+}
+
+/** The deadline editor in place of the button: the calendar, then a typed date with Save and Cancel, and the error under them. */
 function deadlineEditor(c: ViewCtx) {
   const { Box, Input, Button, Text } = c.E
   return (
-    <Box flexDirection="column">
-      <Box flexDirection="row" columnGap={1} alignItems="center">
-        <Input key="deadline-input" placeholder="Dec 20" value={c.edit.deadlineText} autoFocus
+    <Box flexDirection="column" marginTop={1} marginBottom={1}>
+      {calendar(c)}
+      <Box flexDirection="row" columnGap={1} alignItems="center" marginTop={1}>
+        <Input key="deadline-input" placeholder="or type Dec 20" value={c.edit.deadlineText} autoFocus
           onInput={(v: string) => c.onDeadlineText(v)} onSubmit={(v: string) => c.onSaveDeadline(v)} />
         <Button key="deadline-save" onPress={() => c.onSaveDeadline(c.edit.deadlineText)}>Save</Button>
         <Button key="deadline-cancel" plain dimColor onPress={() => c.onCancelDeadline()}>Cancel</Button>

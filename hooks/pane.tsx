@@ -182,7 +182,7 @@ async function newTheme($: any, st: PaneState, s: BoardSession, text: string, th
 }
 
 function editDeadline($: any, st: PaneState, theme: string, scope: string): void {
-  st.edit = { ...st.edit, deadline: { theme, scope }, deadlineText: '', isDeadlineInvalid: false }
+  st.edit = { ...st.edit, deadline: { theme, scope }, deadlineText: '', isDeadlineInvalid: false, month: undefined }
   $.ui.invalidate('ui.render')
 }
 
@@ -360,6 +360,7 @@ async function draw($: any, e: any, st: PaneState) {
     onDeadlineText: text => { st.edit.deadlineText = text },
     onSaveDeadline: text => saveDeadline($, st, text),
     onCancelDeadline: () => cancelDeadline($, st),
+    onShowMonth: month => { st.edit.month = month; $.ui.invalidate('ui.render') },
     onClearDeadline: theme => clearDeadline($, st, theme),
   }
   const placement = e.props?.placement

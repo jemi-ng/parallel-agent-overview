@@ -2,6 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import { NOW, snapshot } from './fixtures/snapshot'
 import type { Snapshot } from '../hooks/core/types'
 import { EVAL_CASES } from '../evals/themes'
+import { localDay, shiftMonth } from '../hooks/core/themes'
 
 const UNKNOWN_COPY = 'Status unknown: this session started before Agent Inbox was running.'
 const SURFACES = ['desktop', 'terminal'] as const
@@ -777,6 +778,8 @@ function seedThemes(grouping: 'status' | 'theme' = 'theme') {
 }
 
 const FOLLOW_APP = 'follow-app'
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+const monthTitle = (m: string) => `${MONTHS[+m.slice(5, 7) - 1]} ${m.slice(0, 4)}`
 const DEMO_ON = 'Showing made-up sessions in this chat. Type /inbox demo again to go back.'
 const DEMO_OFF = 'Back to your sessions.'
 const DEMO_LINE = 'Demo: made-up sessions. Type /inbox demo to go back.'
@@ -953,6 +956,43 @@ for (const surface of SURFACES) {
     await ui.press({ key: 'deadline-cancel' })
     expect(await ui.find({ key: 'deadline-input' })).toBeUndefined()
     expect(mem.get('themeDue:Job hunt')).toEqual({ cleared: true, source: 'manual' })
+    await ui.unmount()
+  })
+
+  test(`Set deadline opens a month calendar: a day saves it, past days can't be picked, arrows change month (${surface})`, async ($, on) => {
+    boot(on)
+    seedThemes('theme')
+    const ui: any = await $.ui.mount(pane(surface, 'dock'))
+    await ui.press({ key: 'clear-deadline:needs:Infra' })
+    await ui.press({ key: 'set-deadline:needs:Infra' })
+    const today = localDay(NOW)
+    const month = today.slice(0, 7)
+    expect(await ui.find({ type: 'Text', text: monthTitle(month) })).toBeDefined()
+    // Today is marked; a past day is shown but not a button.
+    // Every day is a plain button, so the weeks keep one height; today is bold and underlined.
+    const todayBtn = await ui.find({ key: `day-${today}` })
+    expect(todayBtn?.props.plain).toBe(true)
+    expect(JSON.stringify(todayBtn)).toContain('"underline":true')
+    const past = `${month}-01` < today ? `${month}-01` : null
+    if (past) {
+      expect(await ui.find({ key: `day-${past}` })).toBeUndefined()
+      expect(JSON.stringify(await ui.find({ key: `past-${past}` }))).toContain('"dimColor":true')
+    }
+    // A blank line between weeks, so the days read as a grid rather than a block of numbers.
+    expect((await ui.find({ key: 'calendar-weeks' }))?.props.rowGap).toBe(1)
+    await ui.press({ key: 'month-next' })
+    const next = shiftMonth(month, 1)
+    expect(await ui.find({ type: 'Text', text: monthTitle(next) })).toBeDefined()
+    await ui.press({ key: `day-${next}-15` })
+    expect(mem.get('themeDue:Infra')).toEqual({ due: `${next}-15`, source: 'manual' })
+    expect(await ui.find({ key: 'month-next' })).toBeUndefined()
+    // Reopened, it starts on this month again; back goes to the one before.
+    await ui.press({ key: 'clear-deadline:needs:Infra' })
+    await ui.press({ key: 'set-deadline:needs:Infra' })
+    expect(await ui.find({ type: 'Text', text: monthTitle(month) })).toBeDefined()
+    await ui.press({ key: 'month-prev' })
+    expect(await ui.find({ type: 'Text', text: monthTitle(shiftMonth(month, -1)) })).toBeDefined()
+    await ui.press({ key: 'deadline-cancel' })
     await ui.unmount()
   })
 
