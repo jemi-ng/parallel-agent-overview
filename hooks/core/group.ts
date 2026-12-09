@@ -37,18 +37,49 @@ const dueMs = (d: string | undefined): number => {
   return Number.isNaN(t) ? Infinity : t
 }
 
-/** Soonest deadline first, no deadline last, then oldest `since` first. */
+export type SortBy = 'deadline' | 'waiting'
+
+type DueOf = (s: BoardSession) => string | undefined
+
+const COLUMN_RANK: Record<Column, number> = { needs: 0, working: 1, done: 2 }
+
+/**
+ * Done rows newest first (what just finished); Needs you and Working oldest first (longest waiting or running).
+ * Mixed columns (the snoozed list) compare by column first, so the order stays consistent.
+ */
+const bySince = (a: BoardSession, b: BoardSession): number => {
+  if (a.column !== b.column) return COLUMN_RANK[a.column] - COLUMN_RANK[b.column]
+  return a.column === 'done' ? b.since - a.since : a.since - b.since
+}
+
+const byDue = (dueOf: DueOf) => (a: BoardSession, b: BoardSession): number => {
+  const da = dueMs(dueOf(a))
+  const db = dueMs(dueOf(b))
+  return da === db ? 0 : da < db ? -1 : 1
+}
+
+/**
+ * Deadline: soonest deadline first, no deadline last, then by `since`.
+ * Waiting: by `since` alone, ties by deadline. Either way Done is newest first.
+ */
 export function sortRows(
   rows: BoardSession[],
-  dueOf: (s: BoardSession) => string | undefined,
+  dueOf: DueOf,
   _now: number,
+  by: SortBy = 'deadline',
 ): BoardSession[] {
-  return [...rows].sort((a, b) => {
-    const da = dueMs(dueOf(a))
-    const db = dueMs(dueOf(b))
-    if (da !== db) return da < db ? -1 : 1
-    return a.since - b.since
-  })
+  const due = byDue(dueOf)
+  return [...rows].sort((a, b) => by === 'waiting' ? bySince(a, b) || due(a, b) : due(a, b) || bySince(a, b))
+}
+
+/**
+ * Where a group ranks under Waiting time, as [tier, key], smaller first: its longest Needs-you wait; else, with
+ * nothing waiting, its longest-running Working row; else its most recently finished Done row.
+ */
+const waitRank = (g: Group): [number, number] => {
+  if (g.rows.needs.length) return [0, Math.min(...g.rows.needs.map(s => s.since))]
+  if (g.rows.working.length) return [1, Math.min(...g.rows.working.map(s => s.since))]
+  return [2, -Math.max(...g.rows.done.map(s => s.since))]
 }
 
 export function groupSessions(
@@ -56,6 +87,7 @@ export function groupSessions(
   by: Grouping,
   lookup: Lookup,
   now: number,
+  sortBy: SortBy = 'deadline',
 ): Group[] {
   const dueOf = (s: BoardSession) => lookup.theme(s).due
   const empty = (): Record<Column, BoardSession[]> => ({ needs: [], working: [], done: [] })
@@ -72,10 +104,16 @@ export function groupSessions(
   }
 
   for (const g of groups.values()) {
-    for (const c of ['needs', 'working', 'done'] as Column[]) g.rows[c] = sortRows(g.rows[c], dueOf, now)
+    for (const c of ['needs', 'working', 'done'] as Column[]) g.rows[c] = sortRows(g.rows[c], dueOf, now, sortBy)
   }
 
   return [...groups.values()].sort((a, b) => {
+    if (sortBy === 'waiting') {
+      const [ta, ka] = waitRank(a)
+      const [tb, kb] = waitRank(b)
+      if (ta !== tb) return ta - tb
+      if (ka !== kb) return ka < kb ? -1 : 1
+    }
     const da = dueMs(a.due)
     const db = dueMs(b.due)
     if (da !== db) return da < db ? -1 : 1

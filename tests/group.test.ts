@@ -56,7 +56,7 @@ test('sortRows does not mutate input', () => {
   expect(rows.map(r => r.id)).toEqual(['b', 'a'])
 })
 
-const theme = (m: Record<string, { key: string; label: string; due?: string }>) => (x: BoardSession) => m[x.id]
+const theme = (m: Record<string, { key: string; label: string; due?: string }>) => (x: BoardSession) => m[x.id]!
 const project = (x: BoardSession) => projectFor(x.cwd, null)
 
 test('by status → one group "all"', () => {
@@ -101,4 +101,109 @@ test('by project groups by cwd and sorts rows inside columns', () => {
   expect(g).toHaveLength(1)
   expect(g[0].rows.working.map(r => r.id)).toEqual(['b', 'a'])
   expect(g[0].due).toBe('2026-12-08')
+})
+
+// Sort by: Deadline or Waiting time.
+
+const DUES = due({ late: '2026-12-20', soon: '2026-12-08', 'soon-older': '2026-12-08' })
+const MIXED = () => [
+  s({ id: 'none-new', since: 300 }),
+  s({ id: 'late', since: 100 }),
+  s({ id: 'none-old', since: 200 }),
+  s({ id: 'soon', since: 500 }),
+  s({ id: 'soon-older', since: 400 }),
+]
+
+test('waiting: needs and working rows oldest since first, ignoring deadlines', () => {
+  expect(sortRows(MIXED(), DUES, NOW, 'waiting').map(r => r.id))
+    .toEqual(['late', 'none-old', 'none-new', 'soon-older', 'soon'])
+  const needs = MIXED().map(r => ({ ...r, column: 'needs' as const }))
+  expect(sortRows(needs, DUES, NOW, 'waiting').map(r => r.id))
+    .toEqual(['late', 'none-old', 'none-new', 'soon-older', 'soon'])
+})
+
+test('done rows are newest first in both modes', () => {
+  const rows = [s({ id: 'd1', column: 'done', since: 100 }), s({ id: 'd2', column: 'done', since: 300 }),
+    s({ id: 'n1', column: 'needs', since: 200 })]
+  for (const by of ['deadline', 'waiting'] as const) {
+    const done = sortRows(rows, () => undefined, NOW, by).filter(r => r.column === 'done').map(r => r.id)
+    expect(done).toEqual(['d2', 'd1'])
+  }
+})
+
+test('deadline: done ties break newest first', () => {
+  const rows = [s({ id: 'old', column: 'done', since: 100 }), s({ id: 'new', column: 'done', since: 200 })]
+  expect(sortRows(rows, () => '2026-12-10', NOW, 'deadline').map(r => r.id)).toEqual(['new', 'old'])
+})
+
+test('ties on since fall back to deadline', () => {
+  const rows = [s({ id: 'late', column: 'needs', since: 100 }), s({ id: 'soon', column: 'needs', since: 100 })]
+  expect(sortRows(rows, DUES, NOW, 'waiting').map(r => r.id)).toEqual(['soon', 'late'])
+})
+
+const WAIT_GROUPS = (workingSince: number) => ({
+  sessions: [
+    s({ id: 'a', column: 'needs', since: 500 }),
+    s({ id: 'b', column: 'needs', since: 100 }),
+    s({ id: 'c', column: 'working', since: workingSince }),
+  ],
+  t: theme({
+    a: { key: 'A', label: 'Alpha', due: '2026-12-08' },
+    b: { key: 'B', label: 'Beta' },
+    c: { key: 'C', label: 'Charlie', due: '2026-12-09' },
+  }),
+})
+
+test('waiting: the group with the longest Needs-you wait comes first', () => {
+  const { sessions, t } = WAIT_GROUPS(50)
+  expect(groupSessions(sessions, 'theme', { project, theme: t }, NOW, 'waiting').map(x => x.key))
+    .toEqual(['B', 'A', 'C'])
+  expect(groupSessions(sessions, 'theme', { project, theme: t }, NOW, 'deadline').map(x => x.key))
+    .toEqual(['A', 'C', 'B'])
+})
+
+test('waiting: group order is the same for every column', () => {
+  for (const workingSince of [1, 900]) {
+    const { sessions, t } = WAIT_GROUPS(workingSince)
+    expect(groupSessions(sessions, 'theme', { project, theme: t }, NOW, 'waiting').map(x => x.key))
+      .toEqual(['B', 'A', 'C'])
+  }
+})
+
+test('mixed columns: done stays newest first whatever the input order', () => {
+  // A needs row whose since falls between the two done rows used to make the order a cycle.
+  const d1 = s({ id: 'd1', column: 'done', since: 100 })
+  const n = s({ id: 'n', column: 'needs', since: 200 })
+  const d2 = s({ id: 'd2', column: 'done', since: 300 })
+  for (const by of ['deadline', 'waiting'] as const) {
+    for (const rows of [[d1, n, d2], [d2, n, d1], [n, d1, d2]]) {
+      expect(sortRows(rows, () => undefined, NOW, by).map(r => r.id)).toEqual(['n', 'd2', 'd1'])
+    }
+  }
+})
+
+test('waiting: a Working-only pool (the Working tab) puts the longest-running section first', () => {
+  const sessions = [
+    s({ id: 'p', column: 'working', since: 800 }),
+    s({ id: 'd', column: 'working', since: 100 }),
+    s({ id: 'y', column: 'working', since: 500 }),
+  ]
+  const t = theme({
+    p: { key: 'P', label: 'Photo app', due: '2026-12-18' },
+    d: { key: 'D', label: 'Data pipeline' },
+    y: { key: 'Y', label: 'YouTube' },
+  })
+  expect(groupSessions(sessions, 'theme', { project, theme: t }, NOW, 'waiting').map(x => x.key)).toEqual(['D', 'Y', 'P'])
+})
+
+test('waiting: a Done-only pool (the Done tab) puts the most recently finished section first', () => {
+  const sessions = [s({ id: 'a', column: 'done', since: 100 }), s({ id: 'b', column: 'done', since: 900 })]
+  const t = theme({ a: { key: 'A', label: 'Alpha', due: '2026-12-08' }, b: { key: 'B', label: 'Beta' } })
+  expect(groupSessions(sessions, 'theme', { project, theme: t }, NOW, 'waiting').map(x => x.key)).toEqual(['B', 'A'])
+})
+
+test('waiting: sections with something waiting stay above those only working', () => {
+  const sessions = [s({ id: 'w', column: 'working', since: 1 }), s({ id: 'n', column: 'needs', since: 900 })]
+  const t = theme({ w: { key: 'W', label: 'Work' }, n: { key: 'N', label: 'Needs' } })
+  expect(groupSessions(sessions, 'theme', { project, theme: t }, NOW, 'waiting').map(x => x.key)).toEqual(['N', 'W'])
 })
