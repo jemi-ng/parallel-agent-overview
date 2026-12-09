@@ -1,4 +1,4 @@
-import type { BoardSession } from './types'
+import type { BoardSession, Column } from './types'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
@@ -16,6 +16,26 @@ export function shortAge(since: number, now: number): string {
   if (mins < 60) return `${mins}m`
   const hours = Math.floor(mins / 60)
   return hours < 24 ? `${hours}h` : `${Math.floor(hours / 24)}d`
+}
+
+const minutesSince = (since: number, now: number) => Math.max(0, Math.floor((now - since) / 60_000))
+
+/** A row's age: `25 min`, `2 h`, `3 d` (each rounded down, never under 1 min); Done adds ` ago`. */
+export function ageLabel(since: number, now: number, column: Column): string {
+  const mins = Math.max(1, minutesSince(since, now))
+  const hours = Math.floor(mins / 60)
+  const span = mins < 60 ? `${mins} min` : hours < 24 ? `${hours} h` : `${Math.floor(hours / 24)} d`
+  return column === 'done' ? `${span} ago` : span
+}
+
+/** `warning` for a wait under 30 min, `error` from 30 min. */
+export function waitTone(since: number, now: number): 'warning' | 'error' {
+  return minutesSince(since, now) < 30 ? 'warning' : 'error'
+}
+
+/** How full the wait ring is: minutes / 60, from 0 to 1. */
+export function ringFill(since: number, now: number): number {
+  return Math.min(1, minutesSince(since, now) / 60)
 }
 
 export function dueLabel(due: string | undefined, now: number): { text: string; isSoon: boolean } | null {

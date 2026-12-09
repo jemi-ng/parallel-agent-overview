@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { dueLabel, shortAge, stateLabel, truncate, waitingText } from '../hooks/core/format'
+import { ageLabel, dueLabel, ringFill, waitTone, stateLabel, truncate, waitingText } from '../hooks/core/format'
 import type { BoardSession } from '../hooks/core/types'
 
 const MIN = 60_000
@@ -62,13 +62,22 @@ test('waitingText', () => {
   expect(waitingText(sess({ column: 'working', waitingFor: 'dialog open' }))).toBeNull()
 })
 
-test('shortAge: 1m under a minute, then minutes, hours and days rounded down', () => {
-  expect(shortAge(now - 10_000, now)).toBe('1m')
-  expect(shortAge(now, now)).toBe('1m')
-  expect(shortAge(now - 12 * MIN, now)).toBe('12m')
-  expect(shortAge(now - 59 * MIN, now)).toBe('59m')
-  expect(shortAge(now - 60 * MIN, now)).toBe('1h')
-  expect(shortAge(now - 179 * MIN, now)).toBe('2h')
-  expect(shortAge(now - 24 * 60 * MIN, now)).toBe('1d')
-  expect(shortAge(now - 60 * 60 * MIN, now)).toBe('2d')
+test('ageLabel units', () => {
+  expect(ageLabel(now, now, 'needs')).toBe('1 min')
+  expect(ageLabel(now - 25 * MIN, now, 'needs')).toBe('25 min')
+  expect(ageLabel(now - 59 * MIN, now, 'needs')).toBe('59 min')
+  expect(ageLabel(now - 60 * MIN, now, 'working')).toBe('1 h')
+  expect(ageLabel(now - 150 * MIN, now, 'working')).toBe('2 h')
+  expect(ageLabel(now - 25 * 60 * MIN, now, 'working')).toBe('1 d')
+  expect(ageLabel(now - 40 * MIN, now, 'done')).toBe('40 min ago')
+  expect(ageLabel(now - 50 * 60 * MIN, now, 'done')).toBe('2 d ago')
+})
+
+test('waitTone and ringFill at the edges', () => {
+  expect(waitTone(now - 29 * MIN, now)).toBe('warning')
+  expect(waitTone(now - 30 * MIN, now)).toBe('error')
+  expect(ringFill(now - 30 * MIN, now)).toBe(0.5)
+  expect(ringFill(now - 60 * MIN, now)).toBe(1)
+  expect(ringFill(now - 90 * MIN, now)).toBe(1)
+  expect(ringFill(now, now)).toBe(0)
 })
