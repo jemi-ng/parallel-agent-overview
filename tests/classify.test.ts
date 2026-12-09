@@ -198,13 +198,15 @@ test('a chat in a sidebar group takes that group as its theme, with no model cal
   expect(get('theme:a')).toEqual({ theme: 'Job hunt', source: 'group' })
   expect(get('theme:b')).toEqual({ theme: 'YouTube', source: 'group' })
   expect(get('appGroups')).toEqual(['Job hunt', 'YouTube'])
+  expect(get('appSectionOf')).toEqual({ a: 'Job hunt', b: 'YouTube' })
 })
 
-test('the app section wins over one picked by hand in the inbox', async () => {
+test('a section picked in the inbox wins over the app section', async () => {
   const $ = fake()
   put('theme:a', { theme: 'Mine', source: 'manual' })
   await classifyPending($, snap([s('a', { localId: 'local_a' })]), TODAY, GROUPS)
-  expect(get('theme:a')).toEqual({ theme: 'Job hunt', source: 'group' })
+  expect(get('theme:a')).toEqual({ theme: 'Mine', source: 'manual' })
+  expect(get('appSectionOf')).toEqual({ a: 'Job hunt' })
 })
 
 test('moving a chat to another group follows it; leaving every group sorts it again', async () => {

@@ -7,7 +7,7 @@ export const REFRESH_ERROR = "Couldn't refresh sessions. Retrying."
  * The poller's code generation. Bump it when the leader's work changes (as when themes, then sidebar groups, arrived),
  * so an open chat still running older code hands the lease to one that has reloaded.
  */
-export const LEASE_CODE = 4
+export const LEASE_CODE = 5
 
 export type Lease = { owner: string; until: number; code?: number }
 

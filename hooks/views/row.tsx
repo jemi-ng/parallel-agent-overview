@@ -65,8 +65,8 @@ export type ViewCtx = {
   themeDueOf: (theme: string) => string | undefined
   /** This pane's open editors. */
   edit: ThemeEdit
-  /** In one of the app's sidebar sections: the app decides its section, so the inbox offers no picker. */
-  isInAppSection: (s: BoardSession) => boolean
+  /** The app section of a session moved elsewhere in the inbox, so the picker can offer to follow it again. */
+  overriddenAppSection: (s: BoardSession) => string | undefined
   onStartPick: (s: BoardSession, kind: 'snooze' | 'theme') => void
   onCancelPick: () => void
   onPickTheme: (s: BoardSession, value: string) => Promise<void> | void
@@ -90,13 +90,14 @@ export type ThemeEdit = {
 
 /** Theme select values: `theme:<name>` per theme, so no name can collide with `new` for `New theme…`. */
 export const NEW_THEME = 'new'
+/** Picker value that puts a session back in its app section. */
+export const FOLLOW_APP = 'follow-app'
 /** Shown as the value of a session not sorted yet; picking it changes nothing. */
 export const UNSORTED_VALUE = 'unsorted'
 export const themeValue = (theme: string): string => `theme:${theme}`
 /** The theme a Theme select value names, or null for `New theme…`. */
 export const themeFromValue = (value: string): string | null => (value.startsWith('theme:') ? value.slice(6) : null)
 export const NOT_SORTED = 'Not sorted yet'
-export const SECTION_HINT = 'In an app section. Move it in the sidebar.'
 export const DEADLINE_ERROR = 'Use a date like Dec 20.'
 
 export type RowOpts = {
@@ -179,9 +180,11 @@ function snoozeSelect(c: ViewCtx, s: BoardSession) {
 function themeSelect(c: ViewCtx, s: BoardSession) {
   const { Select } = c.E
   const current = c.themeOf(s)
+  const app = c.overriddenAppSection(s)
   const options = [
     ...(current ? [] : [{ value: UNSORTED_VALUE, label: NOT_SORTED }]),
     ...c.themeNames.map(t => ({ value: themeValue(t), label: t })),
+    ...(app ? [{ value: FOLLOW_APP, label: `Follow app section (${app})` }] : []),
     { value: NEW_THEME, label: 'New section…' },
   ]
   return <Select key={`theme-${s.id}`} label="Section" options={options}
@@ -212,9 +215,9 @@ function line(c: ViewCtx, el: unknown) {
  * anchor as soon as its list opened outside the row.
  */
 function hoverPickers(c: ViewCtx, s: BoardSession, isSnoozable: boolean, isTyping: boolean) {
-  const { Box, Button, Text } = c.E
+  const { Box, Button } = c.E
   const open = c.edit.picking?.id === s.id ? c.edit.picking.kind : null
-  if (open === 'snooze' && isSnoozable || open === 'theme' && !isTyping && !c.isInAppSection(s)) {
+  if (open === 'snooze' && isSnoozable || open === 'theme' && !isTyping) {
     return (
       <Box flexShrink={0} flexDirection="row" columnGap={1}>
         {open === 'snooze' ? snoozeSelect(c, s) : themeSelect(c, s)}
@@ -226,9 +229,7 @@ function hoverPickers(c: ViewCtx, s: BoardSession, isSnoozable: boolean, isTypin
   return (
     <Box flexShrink={0} flexDirection="row" columnGap={1} display="none" hover={{ display: 'flex' }}>
       {isSnoozable && <Button key={`pick-snooze-${s.id}`} plain dimColor onPress={() => c.onStartPick(s, 'snooze')}>Snooze</Button>}
-      {!isTyping && (c.isInAppSection(s)
-        ? <Text dimColor>{SECTION_HINT}</Text>
-        : <Button key={`pick-theme-${s.id}`} plain dimColor onPress={() => c.onStartPick(s, 'theme')}>Section</Button>)}
+      {!isTyping && <Button key={`pick-theme-${s.id}`} plain dimColor onPress={() => c.onStartPick(s, 'theme')}>Section</Button>}
     </Box>
   )
 }
@@ -276,7 +277,7 @@ export function row(c: ViewCtx, s: BoardSession, cols: number, o: RowOpts = {}) 
         </Box>}
         {detail(c, s)}
         {isSnoozable && !hasHover(c) && line(c, snoozeSelect(c, s))}
-        {isTyping ? newThemeInput(c, s) : !hasHover(c) && !c.isInAppSection(s) && line(c, themeSelect(c, s))}
+        {isTyping ? newThemeInput(c, s) : !hasHover(c) && line(c, themeSelect(c, s))}
         {o.isSnoozed && (
           <Box flexDirection="row">
             <Button key={`unsnooze-${s.id}`} plain dimColor onPress={() => c.onUnsnooze(s)}>Unsnooze</Button>

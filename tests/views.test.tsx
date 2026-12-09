@@ -681,7 +681,7 @@ function seedThemes(grouping: 'status' | 'theme' = 'theme') {
   mem.set('themeDue:Infra', { due: '2026-12-20', source: 'manual' })
 }
 
-const SECTION_HINT = 'In an app section. Move it in the sidebar.'
+const FOLLOW_APP = 'follow-app'
 
 const newThemeValue = async (ui: any, key: string) =>
   ((await ui.find({ key }))?.props.options as any[]).find(o => o.label === 'New section…')?.value
@@ -731,18 +731,22 @@ for (const surface of SURFACES) {
     await ui.unmount()
   })
 
-  test(`a row in an app section has no Section picker; desktop says where to change it (${surface})`, async ($, on) => {
+  test(`a row in an app section can be moved; Follow app section puts it back (${surface})`, async ($, on) => {
     boot(on)
     seedThemes('status')
     mem.set('theme:push-fix', { theme: 'Job hunt', source: 'group' })
+    mem.set('appSectionOf', { 'push-fix': 'Job hunt' })
     const ui: any = await $.ui.mount(pane(surface, 'dock'))
-    expect(await ui.find({ key: 'theme-push-fix' })).toBeUndefined()
-    expect(await ui.find({ key: 'pick-theme-push-fix' })).toBeUndefined()
-    const hint = await ui.find({ text: SECTION_HINT })
-    if (surface === 'desktop') expect(hint).toBeDefined()
-    else expect(hint).toBeUndefined()
-    await reveal(ui, surface, 'theme-db-pick')
-    expect((await ui.find({ key: 'theme-db-pick' }))?.type).toBe('Select')
+    await reveal(ui, surface, 'theme-push-fix')
+    const labels = async () => ((await ui.find({ key: 'theme-push-fix' }))?.props.options as any[]).map(o => o.label)
+    // Following its app section already: no Follow option.
+    expect(await labels()).toEqual(['alpha', 'Infra', 'Job hunt', 'New section…'])
+    await ui.select({ key: 'theme-push-fix', value: 'theme:Infra' })
+    expect(mem.get('theme:push-fix')).toEqual({ theme: 'Infra', source: 'manual' })
+    await reveal(ui, surface, 'theme-push-fix')
+    expect(await labels()).toEqual(['alpha', 'Infra', 'Job hunt', 'Follow app section (Job hunt)', 'New section…'])
+    await ui.select({ key: 'theme-push-fix', value: FOLLOW_APP })
+    expect(mem.get('theme:push-fix')).toEqual({ theme: 'Job hunt', source: 'group' })
     await ui.unmount()
   })
 

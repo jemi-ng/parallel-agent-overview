@@ -221,5 +221,5 @@ Snoozes, cleared ids and settings are saved in `$.store` so they survive restart
 ## Sections (approved 2026-12-09)
 
 - The user-facing word for a theme is **section**, as in the app's sidebar ("Group and sort"). Group by offers Status, Section, Folder. The row picker is `Section`, with `New section…` and a `Section name` input; `Re-theme all` is `Re-sort all`. Code keeps `theme` internally.
-- A chat in an app section follows the app: no picker on its row. On desktop the row's hover shows `In an app section. Move it in the sidebar.` instead.
+- A chat in an app section starts in it and follows it. Superseded the same day: the inbox may move it anyway (a manual pick wins), and its picker then offers `Follow app section (<name>)` to go back in step.
 - Chats in no app section (terminal, background, unfiled) get a section from Haiku or from the inbox picker. App section names are offered first.

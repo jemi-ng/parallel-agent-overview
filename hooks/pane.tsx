@@ -4,8 +4,8 @@ import { SNOOZE_2_H, SNOOZE_30_MIN, applyPrefs, needsCount, type Prefs } from '.
 import type { BoardSession, Column, Snapshot } from './core/types'
 import { PANES_PREFIX, duesOf, readPrefs, readSnapshot, readThemeState, updatePrefs } from './store'
 import { localDay, normalizeThemeName, parseDeadline, dueDate } from './core/themes'
-import { APP_GROUPS_KEY, clearThemeDeadline, ensureRules, rethemeAll, setSessionTheme, setThemeDeadline } from './themes'
-import { UNSORTED_VALUE, themeFromValue, type SnoozeFor, type ThemeEdit, type ViewCtx } from './views/row'
+import { APP_GROUPS_KEY, APP_SECTION_OF_KEY, clearThemeDeadline, followAppSection, ensureRules, rethemeAll, setSessionTheme, setThemeDeadline } from './themes'
+import { FOLLOW_APP, UNSORTED_VALUE, themeFromValue, type SnoozeFor, type ThemeEdit, type ViewCtx } from './views/row'
 import { inboxView, type Grouping } from './views/inbox'
 import { boardView } from './views/board'
 import { widgetView } from './views/widget'
@@ -109,6 +109,15 @@ async function pickTheme($: any, st: PaneState, s: BoardSession, value: string):
   const theme = themeFromValue(value)
   st.edit.picking = null
   if (value === UNSORTED_VALUE) { $.ui.invalidate('ui.render'); return }
+  if (value === FOLLOW_APP) {
+    const app = await $.store.get(APP_SECTION_OF_KEY)
+    const section = app && typeof app === 'object' ? (app as Record<string, unknown>)[s.id] : undefined
+    if (typeof section === 'string' && section) {
+      try { await followAppSection($, s.id, section) } catch { /* the select shows the stored section again */ }
+    }
+    await redraw($, st)
+    return
+  }
   if (theme === null) {
     st.edit.newThemeFor = s.id
     $.ui.invalidate('ui.render')
@@ -212,6 +221,8 @@ async function draw($: any, e: any, st: PaneState) {
   const themes = await readThemeState($)
   const dues = duesOf(themes)
   const groupNames = await $.store.get(APP_GROUPS_KEY)
+  const heldOf = await $.store.get(APP_SECTION_OF_KEY)
+  const sectionOf: Record<string, string> = heldOf && typeof heldOf === 'object' ? heldOf as Record<string, string> : {}
   const themeNames = [...new Set([
     ...Object.values(themes.themes).map(t => t.theme),
     ...(Array.isArray(groupNames) ? groupNames.filter((g): g is string => typeof g === 'string' && g !== '') : []),
@@ -236,7 +247,10 @@ async function draw($: any, e: any, st: PaneState) {
     onCancelPick: () => startPick($, st, null, 'theme'),
     onUnsnooze: s => changePrefs($, st, unsnooze(s)),
     themeOf: s => themes.themes[s.id]?.theme,
-    isInAppSection: s => themes.themes[s.id]?.source === 'group',
+    overriddenAppSection: s => {
+      const app = sectionOf[s.id]
+      return app && themes.themes[s.id]?.source !== 'group' ? app : undefined
+    },
     themeNames,
     themeDueOf: theme => dueDate(themes.dues[theme]),
     edit: st.edit,

@@ -77,18 +77,28 @@ async function classifyOne($: any, s: BoardSession, project: string, themes: str
 
 /** Where the sidebar group names are kept for the pane's Theme picker. */
 export const APP_GROUPS_KEY = 'appGroups'
+/** Which app section each listed session is in, by session id, so the pane can offer Follow app section. */
+export const APP_SECTION_OF_KEY = 'appSectionOf'
 
 /**
- * Mirror the app's sidebar sections: a chat in one takes it as its theme, even over one picked in the
- * inbox, since the app decides for its own chats. A chat that left every section is sorted again.
+ * Mirror the app's sidebar sections: a chat in one takes it as its theme and follows it, unless a
+ * section was picked for it in the inbox. A chat that left every section is sorted again.
  */
 async function syncGroups($: any, snapshot: Snapshot, groups: AppGroups): Promise<void> {
   const held = await $.store.get(APP_GROUPS_KEY)
   if (JSON.stringify(held ?? []) !== JSON.stringify(groups.names)) await $.store.set(APP_GROUPS_KEY, groups.names)
+  const sectionOf: Record<string, string> = {}
+  for (const s of snapshot.sessions) {
+    const group = s.localId ? groups.byLocalId[s.localId] : undefined
+    if (group) sectionOf[s.id] = group
+  }
+  const heldOf = await $.store.get(APP_SECTION_OF_KEY)
+  if (JSON.stringify(heldOf ?? {}) !== JSON.stringify(sectionOf)) await $.store.set(APP_SECTION_OF_KEY, sectionOf)
   for (const s of snapshot.sessions) {
     const key = THEME_PREFIX + s.id
     const entry = (await $.store.get(key, { isVersioned: true })) as { value: ThemeEntry | undefined; version: number }
-    const group = s.localId ? groups.byLocalId[s.localId] : undefined
+    if (entry.value?.source === 'manual') continue
+    const group = sectionOf[s.id]
     if (group) {
       if (entry.value?.source === 'group' && entry.value.theme === group) continue
       await $.store.set(key, { theme: group, source: 'group' } satisfies ThemeEntry, { ifVersion: entry.version })
@@ -119,6 +129,11 @@ export async function classifyPending($: any, snapshot: Snapshot, today: string,
 /** Move a session to a theme by hand; this always wins over the classifier. */
 export async function setSessionTheme($: any, sessionId: string, theme: string): Promise<void> {
   await $.store.set(THEME_PREFIX + sessionId, { theme, source: 'manual' } satisfies ThemeEntry)
+}
+
+/** Put a session back in step with its app section. */
+export async function followAppSection($: any, sessionId: string, section: string): Promise<void> {
+  await $.store.set(THEME_PREFIX + sessionId, { theme: section, source: 'group' } satisfies ThemeEntry)
 }
 
 /** Set a theme's deadline by hand. */
