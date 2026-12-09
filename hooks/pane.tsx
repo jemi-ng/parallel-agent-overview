@@ -9,6 +9,7 @@ import { FOLLOW_APP, UNSORTED_VALUE, themeFromValue, type SnoozeFor, type ThemeE
 import { inboxView, type Grouping } from './views/inbox'
 import { boardView } from './views/board'
 import { widgetView } from './views/widget'
+import { evalAnswer } from './eval'
 
 export const PANE = 'agent-inbox'
 const TITLE = 'Agent inbox'
@@ -302,7 +303,7 @@ async function openWidget($: any): Promise<void> {
   } catch { /* the badge and /inbox still work */ }
 }
 
-/** `/inbox`, `/inbox board`, the pane in its three seats, the badge and the pane heartbeat. */
+/** `/inbox`, `/inbox board`, `/inbox rules`, `/inbox eval`, the pane in its three seats, the badge and the pane heartbeat. */
 export function registerPane(on: On): void {
   const st: PaneState = {
     tab: null, isSettingsOpen: false, isSnoozedOpen: false, isBeating: false, seen: null,
@@ -319,7 +320,7 @@ export function registerPane(on: On): void {
         await $.command.register({
           name: 'inbox',
           description: 'Show every Claude Code session: needs you, working, done',
-          argumentHint: 'board | rules',
+          argumentHint: 'board | rules | eval',
         })
       } catch { /* the board still draws for a pane opened elsewhere */ }
       $.clock.every(REFRESH_MS, () => { void refresh($, st) })
@@ -333,6 +334,7 @@ export function registerPane(on: On): void {
   on('command.run', { command: 'inbox' }, async ($, e) => {
     const arg = (e.args ?? '').trim().toLowerCase()
     if (arg === 'rules') return { text: await rulesAnswer($), isTextDisplayOnly: true }
+    if (arg === 'eval') return { text: await evalAnswer($), isTextDisplayOnly: true }
     await openPane($, arg === 'board')
     return {}
   })

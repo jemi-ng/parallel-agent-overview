@@ -1,6 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import { NOW, snapshot } from './fixtures/snapshot'
 import type { Snapshot } from '../hooks/core/types'
+import { EVAL_CASES } from '../evals/themes'
 
 const UNKNOWN_COPY = 'Status unknown: this session started before Agent Inbox was running.'
 const SURFACES = ['desktop', 'terminal'] as const
@@ -908,5 +909,41 @@ test('/inbox rules creates the rules file from the example once, then only says 
   expect(second?.text).toBe('Your theme rules are at ~/.claude/skills/agent-inbox-themes/SKILL.md.')
   expect(written.length).toBe(1)
   expect(files[path]).toBe('my own rules')
+  expect(opens).toEqual([])
+})
+
+test('/inbox eval runs the set without and with the example rules, and reports PASS', async ($, on) => {
+  boot(on)
+  const reads: string[] = []
+  const prompts: string[] = []
+  on('fs.read', (_$: any, e: any) => {
+    reads.push(e.path)
+    return { value: '---\nname: x\n---\n- Quick one-off questions go under Learning.' }
+  })
+  on('model.complete', (_$: any, e: any) => {
+    expect(e.model).toBe('haiku')
+    prompts.push(e.prompt)
+    const c = EVAL_CASES.find(k => e.prompt.includes(`Name: ${k.input.name}\n`))!
+    const text = JSON.stringify({ theme: c.expectTheme, due: c.expectDue ?? null })
+    return { value: { isAnswered: true, text, usage: { input_tokens: 90, output_tokens: 10, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } } }
+  })
+  const r: any = await $.command.run({ command: 'inbox', args: 'eval' } as any)
+  expect(reads.length).toBe(1)
+  expect(reads[0].endsWith('/examples/agent-inbox-themes/SKILL.md')).toBe(true)
+  expect(prompts.length).toBe(40)
+  expect(prompts.filter(p => p.includes("User's rules\n- Quick one-off questions go under Learning.")).length).toBe(20)
+  expect(prompts.some(p => p.includes('name: x'))).toBe(false)
+  expect(r?.isTextDisplayOnly).toBe(true)
+  expect(r?.text).toContain('Section accuracy: 100%')
+  expect(r?.text).toContain('Tokens: 2,000')
+  expect(r?.text.split('\n').at(-1)).toBe('PASS')
+  expect(opens).toEqual([])
+})
+
+test('/inbox eval says so when the example rules cannot be read', async ($, on) => {
+  boot(on)
+  on('fs.read', () => { throw new Error('ENOENT') })
+  const r: any = await $.command.run({ command: 'inbox', args: 'eval' } as any)
+  expect(r?.text).toBe("Couldn't read the example rules at examples/agent-inbox-themes/SKILL.md, so the eval didn't run.")
   expect(opens).toEqual([])
 })

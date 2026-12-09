@@ -10,7 +10,7 @@ Agent Inbox sorts each session into a section, like the sections in the app's si
 - Anything about job applications, interviews, CVs or cover letters goes under Job hunt.
 - Video scripts, thumbnails and channel ideas go under YouTube.
 - Fixes and features for the same app go under that app's name, not under Bugs or Features.
-- Quick one-off questions go under Misc.
+- Quick one-off questions go under Learning.
 
 ## Editing these rules
 
