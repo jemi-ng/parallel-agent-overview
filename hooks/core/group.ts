@@ -20,9 +20,13 @@ const basename = (p: string): string => p.replace(/\/+$/, '').split('/').pop() |
 /** macOS per-user temp folders and /tmp: throwaway runs, not projects. */
 const TEMP = /^(?:\/private)?(?:\/var\/folders\/[^/]+\/[^/]+\/T|\/tmp)(?:\/|$)/
 
+/** A home folder itself (macOS, Linux, root): where a session runs when no project was picked. */
+const HOME_DIR = /^(?:\/Users\/[^/]+|\/home\/[^/]+|\/root)\/?$/
+
 export function projectFor(cwd: string, repoRoot: string | null): Ident {
   if (cwd.includes('/Claude/scratch-workspaces/') || TEMP.test(cwd)) return { key: 'none', label: 'No folder' }
   const root = repoRoot ?? cwd
+  if (HOME_DIR.test(root)) return { key: 'none', label: 'No folder' }
   return { key: root, label: basename(root) }
 }
 

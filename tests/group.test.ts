@@ -19,6 +19,13 @@ test('temp folders → No folder', () => {
     expect(projectFor(p, null)).toEqual({ key: 'none', label: 'No folder' })
   }
   expect(projectFor('/Users/me/tmp/x', null)).toEqual({ key: '/Users/me/tmp/x', label: 'x' })
+  // A home folder is no project either, even when it is a git repo (dotfiles); a folder inside it is.
+  for (const home of ['/Users/me', '/Users/me/', '/home/me', '/root']) {
+    expect(projectFor(home, null)).toEqual({ key: 'none', label: 'No folder' })
+  }
+  expect(projectFor('/Users/me/notes', '/Users/me')).toEqual({ key: 'none', label: 'No folder' })
+  expect(projectFor('/Users/me/notes', null)).toEqual({ key: '/Users/me/notes', label: 'notes' })
+  expect(projectFor('/Users', null)).toEqual({ key: '/Users', label: 'Users' })
 })
 
 test('two cwds in one repo share a key', () => {
