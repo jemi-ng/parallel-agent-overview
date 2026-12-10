@@ -299,7 +299,7 @@ export function row(c: ViewCtx, s: BoardSession, cols: number, o: RowOpts = {}) 
   const isTyping = c.edit.newThemeFor === s.id
 
   return (
-    <Box key={`row-${s.id}`} flexDirection="row" columnGap={1} marginBottom={1}>
+    <Box key={`row-${s.id}`} flexDirection="row" columnGap={1} marginBottom={c.surface === 'terminal' ? 1 : 1.5}>
       {rowDot(c, s)}
       {rowIcon(c, s)}
       <Box flexDirection="column" flexGrow={1} width={0}>
@@ -354,7 +354,7 @@ function sectionHeader(c: ViewCtx, foldKey: string, label: string, count: number
   const isFolded = c.isFolded(foldKey)
   return (
     <Box key={`section-${foldKey}`} flexDirection="row" columnGap={2} alignItems="center" marginBottom={1}
-      backgroundColor={c.surface === 'terminal' ? undefined : STRIP_FILL}>
+      {...(c.surface === 'terminal' ? {} : { backgroundColor: STRIP_FILL, paddingX: 1, paddingY: 0.5 })}>
       <Box flexDirection="row" columnGap={1} alignItems="center" flexGrow={1} width={0}>
         <Button key={`fold-${foldKey}`} plain label={`${label}, ${count}, ${isFolded ? 'folded' : 'open'}`}
           onPress={() => c.onToggleFold(foldKey)}>
@@ -482,15 +482,17 @@ export function groupedRows(c: ViewCtx, pool: BoardSession[], column: Column, co
         : { key: UNSORTED_KEY, label: NOT_SORTED, due: by === 'theme' ? undefined : c.dueOf(s) }
     },
   }, c.now, c.prefs.sortBy)
-  return groups.filter(g => g.rows[column].length > 0).map(g => {
+  /** On the desktop, a blank line before each section after the first and rows set in a cell from the band's edge. */
+  const isRoomy = c.surface !== 'terminal'
+  return groups.filter(g => g.rows[column].length > 0).map((g, i) => {
     const rows = g.rows[column]
     const foldKey = `${scope}-${g.key}`
     return (
-      <Box flexDirection="column">
+      <Box key={`sec-${foldKey}`} flexDirection="column" marginTop={isRoomy && i > 0 ? 1 : 0}>
         {by === 'theme' ? themeHeader(c, g.key, g.label, scope, rows.length) : sectionHeader(c, foldKey, g.label, rows.length)}
-        {!c.isFolded(foldKey) && rows.map(s => row(c, s, cols, by === 'theme'
+        {!c.isFolded(foldKey) && <Box key={`rows-${foldKey}`} flexDirection="column" paddingLeft={isRoomy ? 1 : 0}>{rows.map(s => row(c, s, cols, by === 'theme'
           ? { isDueShown: false, isProjectShown: !sameName(projectOf(c, s).label, g.label) }
-          : { isProjectShown: false }))}
+          : { isProjectShown: false }))}</Box>}
       </Box>
     )
   })

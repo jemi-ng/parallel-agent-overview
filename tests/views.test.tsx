@@ -437,6 +437,23 @@ for (const surface of SURFACES) {
     await ui.unmount()
   })
 
+  test(`sections breathe on the desktop: padded bands, a gap before each later section, indented rows (${surface})`, async ($, on) => {
+    boot(on)
+    mem.set('prefs', { grouping: 'project' })
+    const ui: any = await $.ui.mount(pane(surface, 'dock'))
+    const drawn = await ui.drawn()
+    const desk = surface === 'desktop'
+    const band = byKey(drawn, 'section-needs-/Users/me/code/beta')
+    expect([band?.props.paddingX ?? 0, band?.props.paddingY ?? 0]).toEqual(desk ? [1, 0.5] : [0, 0])
+    // Only a later section gets the gap above it.
+    const [first, second] = await sectionLabels(ui, /^(alpha|beta)$/)
+    expect(byKey(drawn, `sec-needs-/Users/me/code/${first}`)?.props.marginTop ?? 0).toBe(0)
+    expect(byKey(drawn, `sec-needs-/Users/me/code/${second}`)?.props.marginTop ?? 0).toBe(desk ? 1 : 0)
+    expect(byKey(drawn, 'rows-needs-/Users/me/code/beta')?.props.paddingLeft ?? 0).toBe(desk ? 1 : 0)
+    expect(byKey(drawn, 'row-push-fix')?.props.marginBottom).toBe(desk ? 1.5 : 1)
+    await ui.unmount()
+  })
+
   test(`pressing a section header folds its rows and pressing again opens them (${surface})`, async ($, on) => {
     boot(on)
     mem.set('prefs', { grouping: 'project' })
