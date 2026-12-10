@@ -1,10 +1,10 @@
 import type { BoardSession, Column } from '../core/types'
 import { sortRows } from '../core/group'
 import {
-  EMPTY_COPY, type ViewCtx, countOf, errorLine, footers, groupedRows, headingParts, midnightOf, pulse, row,
+  EMPTY_COPY, type ViewCtx, countOf, errorLine, footers, groupedRows, headingParts, midnightOf, row,
 } from './row'
 
-import type { Grouping, SortBy } from '../core/group'
+import type { Grouping } from '../core/group'
 
 export type { Grouping }
 
@@ -18,7 +18,8 @@ export type InboxOpts = {
   onToggleNotify: () => Promise<void> | void
   onToggleAutoOpen: () => Promise<void> | void
   onGroupBy: (grouping: Grouping) => Promise<void> | void
-  onSortBy: (sortBy: SortBy) => Promise<void> | void
+  /** Flips `sortBy` between `'deadline'` and `'waiting'`. */
+  onToggleSort: () => Promise<void> | void
   onClearDone: () => Promise<void> | void
   onRethemeAll: () => Promise<void> | void
 }
@@ -31,60 +32,77 @@ const GROUP_OPTIONS: readonly { value: Grouping; label: string }[] = [
   { value: 'project', label: 'Folder' },
 ]
 
-const SORT_OPTIONS: readonly { value: SortBy; label: string }[] = [
-  { value: 'deadline', label: 'Deadline' },
-  { value: 'waiting', label: 'Waiting time' },
-]
-
 /** Behind the tab strip: a neutral fill. The terminal draws no alpha, so there the selected tab's chrome alone marks it. */
 const STRIP_FILL = 'rgba(127, 127, 127, 0.12)'
 
-/** Bell and settings, right-aligned; the pane's title bar names the pane and its expand button opens the board. */
-export function header(c: ViewCtx, o: InboxOpts) {
-  const { Box, Button } = c.E
+/** The plain one-glyph ⋯ that opens and closes the settings panel. */
+export function moreButton(c: ViewCtx, o: InboxOpts) {
+  const { Button } = c.E
+  return <Button key="toggle-settings" plain onPress={o.onToggleSettings}>⋯</Button>
+}
+
+/** A setting as one plain Button: its label, then `On` in green or `Off` dimmed (a Button takes no layout, so a space parts them); a dim hint under it. */
+export function switchLine(c: ViewCtx, key: string, label: string, isOn: boolean, onPress: () => unknown, hint?: string) {
+  const { Box, Button, Text } = c.E
   return (
-    <Box flexDirection="row" justifyContent="flex-end" alignItems="center" marginBottom={1}>
-      <Box flexDirection="row" columnGap={1} alignItems="center">
-        <Button key="toggle-notify" plain onPress={o.onToggleNotify}>{c.prefs.notify ? '🔔' : '🔕'}</Button>
-        <Button key="toggle-settings" plain onPress={o.onToggleSettings}>⚙</Button>
+    <Box flexDirection="column">
+      <Button key={key} plain label={`${label}, ${isOn ? 'on' : 'off'}`} onPress={onPress}>
+        <Text>{label}</Text>
+        {' '}
+        {isOn ? <Text color="success">On</Text> : <Text dimColor>Off</Text>}
+      </Button>
+      {hint && <Text dimColor>{hint}</Text>}
+    </Box>
+  )
+}
+
+/** Group by as a segmented strip: the picked grouping filled, the others plain. */
+function groupBy(c: ViewCtx, o: InboxOpts) {
+  const { Box, Button, Text } = c.E
+  return (
+    <Box flexDirection="row" flexWrap="wrap" columnGap={1} alignItems="center">
+      <Text dimColor>Group by</Text>
+      <Box flexDirection="row" columnGap={1} alignItems="center"
+        backgroundColor={c.surface === 'terminal' ? undefined : STRIP_FILL}>
+        {GROUP_OPTIONS.map(({ value, label }) => value === c.prefs.grouping
+          ? <Button key={`group-${value}`} variant="secondary" onPress={() => o.onGroupBy(value)}>{label}</Button>
+          : <Button key={`group-${value}`} plain onPress={() => o.onGroupBy(value)}>{label}</Button>)}
       </Box>
     </Box>
   )
 }
 
-export function settings(c: ViewCtx, o: InboxOpts) {
-  const { Box, Select, Button } = c.E
+/** The panel behind ⋯, on the dock and the board: one setting per line in a rounded border. */
+export function settingsPanel(c: ViewCtx, o: InboxOpts) {
+  const { Box, Button } = c.E
   return (
-    <Box flexDirection="row" flexWrap="wrap" columnGap={2} alignItems="center" marginBottom={1}>
-      <Select key="group-by" label="Group by" options={GROUP_OPTIONS} value={c.prefs.grouping}
-        onSelect={(v: string) => o.onGroupBy(GROUP_OPTIONS.find(g => g.value === v)?.value ?? 'status')} />
-      <Select key="sort-by" label="Sort by" options={SORT_OPTIONS} value={c.prefs.sortBy}
-        onSelect={(v: string) => o.onSortBy(SORT_OPTIONS.find(x => x.value === v)?.value ?? 'deadline')} />
+    <Box flexDirection="column" borderStyle="round" paddingX={1} rowGap={1} marginBottom={1}>
+      {switchLine(c, 'toggle-sort', 'Sort by waiting time', c.prefs.sortBy === 'waiting', o.onToggleSort, 'Off sorts by deadline')}
+      {groupBy(c, o)}
+      {switchLine(c, 'toggle-notify', 'Notify when a session needs you', c.prefs.notify, o.onToggleNotify)}
+      {switchLine(c, 'toggle-auto-open', 'Open in every chat', c.prefs.autoOpen, o.onToggleAutoOpen)}
       {c.prefs.grouping === 'theme' && (
-        <Button key="retheme-all" plain dimColor onPress={o.onRethemeAll}>Re-sort all</Button>
+        <Button key="retheme-all" plain onPress={o.onRethemeAll}>Re-sort all sections</Button>
       )}
-      <Button key="toggle-auto-open" plain dimColor onPress={o.onToggleAutoOpen}>
-        {`Open in every chat: ${c.prefs.autoOpen ? 'on' : 'off'}`}
-      </Button>
     </Box>
   )
 }
 
-/** Three Buttons in a filled strip; the selected one is the filled native button, the rest plain. */
-function tabs(c: ViewCtx, o: InboxOpts) {
+/** The dock's top row: three Buttons in a filled strip (the selected one filled, the rest plain), then ⋯ at the right. */
+function topRow(c: ViewCtx, o: InboxOpts) {
   const { Box, Button } = c.E
   return (
-    <Box flexDirection="row" flexWrap="wrap" columnGap={1} alignItems="center" marginBottom={1}
-      backgroundColor={c.surface === 'terminal' ? undefined : STRIP_FILL}>
-      {TABS.map(column => {
-        const label = headingParts(c, column)
-        const button = column === o.tab
-          ? <Button key={`tab-${column}`} variant="secondary" onPress={() => o.onTab(column)}>{label}</Button>
-          : <Button key={`tab-${column}`} plain onPress={() => o.onTab(column)}>{label}</Button>
-        return column === 'working' && countOf(c.snapshot, 'working') > 0
-          ? <Box flexDirection="row" columnGap={1} alignItems="center">{pulse(c)}{button}</Box>
-          : button
-      })}
+    <Box flexDirection="row" alignItems="center" columnGap={1} marginBottom={1}>
+      {!c.isEmpty && (
+        <Box flexDirection="row" flexWrap="wrap" columnGap={1} alignItems="center"
+          backgroundColor={c.surface === 'terminal' ? undefined : STRIP_FILL}>
+          {TABS.map(column => column === o.tab
+            ? <Button key={`tab-${column}`} variant="secondary" onPress={() => o.onTab(column)}>{headingParts(c, column)}</Button>
+            : <Button key={`tab-${column}`} plain onPress={() => o.onTab(column)}>{headingParts(c, column)}</Button>)}
+        </Box>
+      )}
+      <Box flexGrow={1} />
+      {moreButton(c, o)}
     </Box>
   )
 }
@@ -156,17 +174,16 @@ function doneTab(c: ViewCtx, o: InboxOpts) {
   ]
 }
 
-/** The dock: header, optional settings row, the status tabs and the picked tab's rows. */
+/** The dock: the tabs and ⋯, the settings panel when open, then the picked tab's rows. */
 export function inboxView(c: ViewCtx, o: InboxOpts) {
   const { Box, Text } = c.E
   return (
     <Box flexDirection="column">
-      {header(c, o)}
-      {o.isSettingsOpen && settings(c, o)}
+      {topRow(c, o)}
+      {o.isSettingsOpen && settingsPanel(c, o)}
       {errorLine(c)}
       {c.isEmpty ? <Text dimColor>{EMPTY_COPY}</Text> : (
         <Box flexDirection="column">
-          {tabs(c, o)}
           {o.tab === 'needs' ? needsTab(c, o) : o.tab === 'working' ? workingTab(c) : doneTab(c, o)}
         </Box>
       )}

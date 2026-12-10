@@ -115,12 +115,18 @@ const MIN = 60_000
 const prefsIn = () => mem.get('prefs') as any
 
 for (const surface of SURFACES) {
-  test(`dock header: bell and settings only, no in-pane title (${surface})`, async ($, on) => {
+  test(`dock top row: tabs and ⋯ only, no bell (${surface})`, async ($, on) => {
     boot(on)
     const ui: any = await $.ui.mount(pane(surface, 'dock'))
     expect(await ui.find({ type: 'Text', text: 'Agent inbox' })).toBeUndefined()
-    expect((await ui.find({ key: 'toggle-notify' }))?.text).toBe('🔔')
-    expect((await ui.find({ key: 'toggle-settings' }))?.text).toBe('⚙')
+    const more = await ui.find({ key: 'toggle-settings' })
+    expect(more?.text).toBe('⋯')
+    expect(more?.props.plain).toBe(true)
+    // The tabs and ⋯ share one row.
+    const drawn = await ui.drawn()
+    expect(byKey(holderOf(drawn, 'toggle-settings'), 'tab-needs')).toBeDefined()
+    expect(await ui.find({ key: 'toggle-notify' })).toBeUndefined()
+    expect(await ui.find({ text: /🔔|🔕|⚙/ })).toBeUndefined()
     // The app's own expand button opens the board, so there is no Open board button.
     expect(await ui.find({ key: 'open-board' })).toBeUndefined()
     // The old header controls are gone.
@@ -198,7 +204,7 @@ for (const surface of SURFACES) {
       expect(icons[0]).not.toBe(icons[1])
     } else {
       expect(await ui.find({ type: 'Svg' })).toBeUndefined()
-      // The tab's dim pulse is a `●` too; the rows' dots are amber.
+      // The rows' dots are amber `●`s.
       const dots = (await ui.findAll({ type: 'Text', text: '●' })).filter((x: any) => x.props.color === 'warning')
       expect(dots.length).toBe(2)
       expect((await ui.findAll({ type: 'Text', text: 'desktop' })).length).toBe(2)
@@ -259,9 +265,13 @@ for (const surface of SURFACES) {
     await ui.unmount()
   })
 
-  test(`Working tab shows a pulsing dot while something runs (${surface})`, async ($, on) => {
+  test(`the board's Working heading pulses while something runs; the dock's tabs don't (${surface})`, async ($, on) => {
     boot(on)
-    const ui: any = await $.ui.mount(pane(surface, 'dock'))
+    const dock: any = await $.ui.mount(pane(surface, 'dock'))
+    expect(await svgsAlt(dock, 'Running')).toEqual([])
+    expect((await dock.findAll({ type: 'Text', text: '●' })).filter((x: any) => x.props.dimColor)).toEqual([])
+    await dock.unmount()
+    const ui: any = await $.ui.mount(pane(surface, 'full', 120))
     // The Needs-you rows draw their own dots: the pulse is the Running Svg, or the dim `●`.
     const dimDots = async (u: any) => (await u.findAll({ type: 'Text', text: '●' })).filter((x: any) => x.props.dimColor)
     if (surface === 'desktop') {
@@ -274,7 +284,7 @@ for (const surface of SURFACES) {
     }
     await ui.unmount()
     mem.set('snapshot', { ...snapshot, sessions: snapshot.sessions.filter(s => s.column !== 'working') })
-    const idle: any = await $.ui.mount(pane(surface, 'dock'))
+    const idle: any = await $.ui.mount(pane(surface, 'full', 120))
     expect(await svgsAlt(idle, 'Running')).toEqual([])
     expect(await dimDots(idle)).toEqual([])
     await idle.unmount()
@@ -382,43 +392,57 @@ for (const surface of SURFACES) {
     await ui.unmount()
   })
 
-  test(`the bell toggles notifications (${surface})`, async ($, on) => {
+  test(`Notify line toggles notifications (${surface})`, async ($, on) => {
     boot(on)
     const ui: any = await $.ui.mount(pane(surface, 'dock'))
+    await ui.press({ key: 'toggle-settings' })
+    const line = await ui.find({ key: 'toggle-notify' })
+    expect(line?.props.plain).toBe(true)
+    expect(line?.props.label).toBe('Notify when a session needs you, on')
+    expect(line?.text).toContain('Notify when a session needs you')
+    expect(line?.text).toContain('On')
+    expect((await ui.find({ type: 'Text', text: 'On' }))?.props.color).toBe('success')
     await ui.press({ key: 'toggle-notify' })
     expect(prefsIn().notify).toBe(false)
-    expect((await ui.find({ key: 'toggle-notify' }))?.text).toBe('🔕')
+    const off = await ui.find({ key: 'toggle-notify' })
+    expect(off?.text).toContain('Off')
+    expect(off?.props.label).toBe('Notify when a session needs you, off')
     await ui.press({ key: 'toggle-notify' })
     expect(prefsIn().notify).toBe(true)
-    expect((await ui.find({ key: 'toggle-notify' }))?.text).toBe('🔔')
     await ui.unmount()
   })
 
   test(`settings shows Group by; Project groups within the tab and persists (${surface})`, async ($, on) => {
     boot(on)
     const ui: any = await $.ui.mount(pane(surface, 'dock'))
-    expect(await ui.find({ key: 'group-by' })).toBeUndefined()
+    expect(await ui.find({ key: 'group-status' })).toBeUndefined()
     await ui.press({ key: 'toggle-settings' })
-    const sel = await ui.find({ key: 'group-by' })
-    expect(sel?.type).toBe('Select')
-    expect(sel?.props.label).toBe('Group by')
-    expect(sel?.props.value).toBe('status')
-    expect((sel?.props.options as any[]).map(o => o.label)).toEqual(['Status', 'Section', 'Folder'])
-    await ui.select({ key: 'group-by', value: 'project' })
+    expect(await ui.find({ type: 'Text', text: 'Group by' })).toBeDefined()
+    const seg = ['group-status', 'group-theme', 'group-project']
+    expect(await Promise.all(seg.map(async k => (await ui.find({ key: k }))?.text))).toEqual(['Status', 'Section', 'Folder'])
+    expect((await ui.find({ key: 'group-status' }))?.props.variant).toBe('secondary')
+    expect((await ui.find({ key: 'group-project' }))?.props.plain).toBe(true)
+    await ui.press({ key: 'group-project' })
     expect(prefsIn().grouping).toBe('project')
+    expect((await ui.find({ key: 'group-project' }))?.props.variant).toBe('secondary')
+    // ⋯ closes and reopens the panel.
+    await ui.press({ key: 'toggle-settings' })
+    expect(await ui.find({ key: 'group-status' })).toBeUndefined()
+    await ui.press({ key: 'toggle-settings' })
+    expect(await ui.find({ key: 'group-status' })).toBeDefined()
     await ui.unmount()
     const again: any = await $.ui.mount(pane(surface, 'dock'))
     // Needs you holds one beta and one alpha session: a dim label each, ties by name; rows drop the project.
     const labels = (await again.findAll({ type: 'Text', text: /^(alpha|beta|gamma)$/ })).map((x: any) => x.text)
     expect(labels).toEqual(['alpha', 'beta'])
-    // The settings row is this pane's state: still open after the remount, and ⚙ hides it.
-    expect(await again.find({ key: 'group-by' })).toBeDefined()
+    // The settings panel is this pane's state: still open after the remount, and ⋯ hides it.
+    expect(await again.find({ key: 'group-project' })).toBeDefined()
     await again.press({ key: 'toggle-settings' })
-    expect(await again.find({ key: 'group-by' })).toBeUndefined()
+    expect(await again.find({ key: 'group-project' })).toBeUndefined()
     await again.unmount()
   })
 
-  test(`settings shows Sort by; Waiting time reorders Needs you and persists (${surface})`, async ($, on) => {
+  test(`settings shows Sort by waiting time; on reorders Needs you and persists (${surface})`, async ($, on) => {
     boot(on)
     // Pick a database waits 3 min but is due soon; Fix the push hook waits 12 min with no deadline.
     mem.set('theme:db-pick', { theme: 'Soon', source: 'manual' })
@@ -428,17 +452,19 @@ for (const surface of SURFACES) {
     const ui: any = await $.ui.mount(pane(surface, 'dock'))
     expect(await order(ui)).toEqual(['Pick a database', 'Fix the push hook'])
     await ui.press({ key: 'toggle-settings' })
-    const sel = await ui.find({ key: 'sort-by' })
-    expect(sel?.type).toBe('Select')
-    expect(sel?.props.label).toBe('Sort by')
-    expect(sel?.props.value).toBe('deadline')
-    expect((sel?.props.options as any[]).map(o => o.label)).toEqual(['Deadline', 'Waiting time'])
-    await ui.select({ key: 'sort-by', value: 'waiting' })
+    const line = await ui.find({ key: 'toggle-sort' })
+    expect(line?.props.label).toBe('Sort by waiting time, off')
+    expect(line?.text).toContain('Off')
+    expect((await ui.find({ type: 'Text', text: 'Off sorts by deadline' }))?.props.dimColor).toBe(true)
+    await ui.press({ key: 'toggle-sort' })
     expect(prefsIn().sortBy).toBe('waiting')
+    expect((await ui.find({ key: 'toggle-sort' }))?.text).toContain('On')
     await ui.unmount()
     const again: any = await $.ui.mount(pane(surface, 'dock'))
     expect(await order(again)).toEqual(['Fix the push hook', 'Pick a database'])
-    expect((await again.find({ key: 'sort-by' }))?.props.value).toBe('waiting')
+    expect((await again.find({ key: 'toggle-sort' }))?.props.label).toBe('Sort by waiting time, on')
+    await again.press({ key: 'toggle-sort' })
+    expect(prefsIn().sortBy).toBe('deadline')
     await again.unmount()
   })
 
@@ -563,14 +589,16 @@ test('a dock widened past 100 columns (the app\'s expand button) draws the board
   await narrow.unmount()
 })
 
-test('a wide dock keeps the bell, settings, the snoozed list and Clear done above and in the board', async ($, on) => {
+test('a wide dock keeps ⋯, the settings panel, the snoozed list and Clear done above and in the board', async ($, on) => {
   boot(on)
   mem.set('prefs', { snoozed: { 'push-fix': { until: 'change', column: 'needs' } } })
   const ui: any = await $.ui.mount(pane('desktop', 'dock', 140))
   expect(await ui.find({ key: 'board-col-needs' })).toBeDefined()
-  expect(await ui.find({ key: 'toggle-notify' })).toBeDefined()
+  expect((await ui.find({ key: 'toggle-settings' }))?.text).toBe('⋯')
+  expect(await ui.find({ key: 'tab-needs' })).toBeUndefined()
+  expect(await ui.find({ key: 'toggle-notify' })).toBeUndefined()
   await ui.press({ key: 'toggle-settings' })
-  expect(await ui.find({ key: 'group-by' })).toBeDefined()
+  for (const k of ['toggle-sort', 'group-status', 'toggle-notify', 'toggle-auto-open']) expect(await ui.find({ key: k })).toBeDefined()
   expect(await ui.find({ key: 'toggle-snoozed' })).toBeDefined()
   expect(await ui.find({ key: 'clear-done' })).toBeDefined()
   await ui.unmount()
@@ -737,26 +765,30 @@ test('/inbox registers with a hint naming every argument, demo included', async 
   expect(registered.find(r => r.name === 'inbox')?.argumentHint).toBe('board | demo | rules | eval')
 })
 
-test('in demo, the bell and settings change this chat only and save nothing', async ($, on) => {
+test('in demo, the settings change this chat only and save nothing', async ($, on) => {
   boot(on)
   await $.session.start({ cwd: '/Users/me/code/x', surface: 'desktop', isInteractive: true })
   await $.command.run({ command: 'inbox', args: 'demo' } as any)
   const ui: any = await $.ui.mount(pane('desktop', 'dock'))
   await ui.press({ key: 'toggle-settings' })
-  await ui.select({ key: 'group-by', value: 'project' })
-  await ui.select({ key: 'sort-by', value: 'waiting' })
+  await ui.press({ key: 'group-project' })
+  await ui.press({ key: 'toggle-sort' })
   await ui.press({ key: 'toggle-notify' })
   await ui.press({ key: 'toggle-auto-open' })
   expect(mem.has('prefs')).toBe(false)
+  const labelOf = async (k: string) => (await ui.find({ key: k }))?.props.label
   // The demo shows its own choices…
-  expect((await ui.find({ key: 'group-by' }))?.props.value).toBe('project')
-  expect((await ui.find({ key: 'sort-by' }))?.props.value).toBe('waiting')
-  expect((await ui.find({ key: 'toggle-notify' }))?.text).toBe('🔕')
+  expect((await ui.find({ key: 'group-project' }))?.props.variant).toBe('secondary')
+  expect(await labelOf('toggle-sort')).toBe('Sort by waiting time, on')
+  expect(await labelOf('toggle-notify')).toBe('Notify when a session needs you, off')
+  expect(await labelOf('toggle-auto-open')).toBe('Open in every chat, off')
   // …and going back shows the real ones again.
   await $.command.run({ command: 'inbox', args: 'demo' } as any)
-  expect((await ui.find({ key: 'group-by' }))?.props.value).toBe('status')
-  expect((await ui.find({ key: 'sort-by' }))?.props.value).toBe('deadline')
-  expect((await ui.find({ key: 'toggle-notify' }))?.text).toBe('🔔')
+  expect((await ui.find({ key: 'group-status' }))?.props.variant).toBe('secondary')
+  expect(await labelOf('toggle-sort')).toBe('Sort by waiting time, off')
+  expect(await labelOf('toggle-notify')).toBe('Notify when a session needs you, on')
+  expect(await labelOf('toggle-auto-open')).toBe('Open in every chat, on')
+  expect(mem.has('prefs')).toBe(false)
   await ui.unmount()
 })
 
@@ -792,9 +824,12 @@ test('settings toggle Open in every chat', async ($, on) => {
   boot(on)
   const ui: any = await $.ui.mount(pane('desktop', 'dock'))
   await ui.press({ key: 'toggle-settings' })
-  expect((await ui.find({ key: 'toggle-auto-open' }))?.text).toBe('Open in every chat: on')
+  const line = await ui.find({ key: 'toggle-auto-open' })
+  expect(line?.props.label).toBe('Open in every chat, on')
+  expect(line?.text).toContain('Open in every chat')
   await ui.press({ key: 'toggle-auto-open' })
   expect((mem.get('prefs') as any).autoOpen).toBe(false)
+  expect((await ui.find({ key: 'toggle-auto-open' }))?.text).toContain('Off')
   await ui.unmount()
 })
 
@@ -886,6 +921,7 @@ test('a prefs write prunes entries of sessions gone from the snapshot', async ($
   boot(on)
   mem.set('prefs', { snoozed: { gone: { until: 'change', column: 'needs' } }, clearedDone: { gone: 1, 'done-1': NOW } })
   const ui: any = await $.ui.mount(pane('terminal', 'dock'))
+  await ui.press({ key: 'toggle-settings' })
   await ui.press({ key: 'toggle-notify' })
   expect(prefsIn()).toEqual({ notify: false, autoOpen: true, grouping: 'status', sortBy: 'deadline', snoozed: {}, clearedDone: { 'done-1': NOW } })
   await ui.unmount()
@@ -1022,16 +1058,15 @@ for (const surface of SURFACES) {
     await ui.unmount()
   })
 
-  test(`Group by Theme: labels with deadline tags, Not sorted yet, Re-theme all (${surface})`, async ($, on) => {
+  test(`Group by Theme: labels with deadline tags, Not sorted yet, Re-sort all sections (${surface})`, async ($, on) => {
     boot(on)
     seedThemes('theme')
     const ui: any = await $.ui.mount(pane(surface, 'dock'))
     await ui.press({ key: 'toggle-settings' })
-    expect((await ui.find({ key: 'group-by' }))?.props.value).toBe('theme')
+    expect((await ui.find({ key: 'group-theme' }))?.props.variant).toBe('secondary')
     const re = await ui.find({ key: 'retheme-all' })
-    expect(re?.text).toBe('Re-sort all')
+    expect(re?.text).toBe('Re-sort all sections')
     expect(re?.props.plain).toBe(true)
-    expect(re?.props.dimColor).toBe(true)
     // Needs you: Job hunt (due soonest) then Infra; the tag sits by the label, not on each row.
     const labels = await sectionLabels(ui, /^(Job hunt|Infra|Not sorted yet)$/)
     expect(labels).toEqual(['Job hunt', 'Infra'])
@@ -1049,7 +1084,7 @@ for (const surface of SURFACES) {
     expect(mem.has('theme:done-1')).toBe(false)
     expect(mem.get('theme:db-pick')).toEqual({ theme: 'Infra', source: 'manual' })
     expect(await sectionLabels(ui, /^(Job hunt|Not sorted yet)$/)).toEqual(['Not sorted yet'])
-    await ui.select({ key: 'group-by', value: 'status' })
+    await ui.press({ key: 'group-status' })
     expect(await ui.find({ key: 'retheme-all' })).toBeUndefined()
     await ui.unmount()
   })

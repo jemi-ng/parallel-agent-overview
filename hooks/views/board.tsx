@@ -1,5 +1,5 @@
 import type { Column } from '../core/types'
-import { clearDoneButton, header, settings, snoozedList, type InboxOpts } from './inbox'
+import { clearDoneButton, moreButton, settingsPanel, snoozedList, type InboxOpts } from './inbox'
 import { EMPTY_COPY, type ViewCtx, countOf, errorLine, footers, groupedRows, headingParts, pulse } from './row'
 
 const COLUMNS: Column[] = ['needs', 'working', 'done']
@@ -8,7 +8,7 @@ const GAP = 2
 /** Equal thirds: weighting by column starved Done, usually the longest, while Needs you sat mostly empty. */
 const colWidth = (c: ViewCtx) => Math.max(8, Math.floor((c.cols - 2 * GAP) / 3))
 
-/** The full board: the inbox header and settings, then three equal columns headed like the tabs, rows grouped by the current grouping. */
+/** The full board: ⋯ and the settings panel, then three equal columns headed like the tabs, rows grouped by the current grouping. */
 export function boardView(c: ViewCtx, o: InboxOpts) {
   const { Box, Text } = c.E
   const heading = (column: Column) => (
@@ -19,8 +19,10 @@ export function boardView(c: ViewCtx, o: InboxOpts) {
   )
   return (
     <Box flexDirection="column">
-      {header(c, o)}
-      {o.isSettingsOpen && settings(c, o)}
+      <Box flexDirection="row" justifyContent="flex-end" alignItems="center" marginBottom={1}>
+        {moreButton(c, o)}
+      </Box>
+      {o.isSettingsOpen && settingsPanel(c, o)}
       {errorLine(c)}
       {c.isEmpty ? <Text dimColor>{EMPTY_COPY}</Text> : (
         <Box flexDirection="row" columnGap={GAP}>
