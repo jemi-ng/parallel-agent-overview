@@ -23,6 +23,8 @@ type PaneState = {
   tab: Column | null
   isSettingsOpen: boolean
   isSnoozedOpen: boolean
+  /** Sections folded in this pane, by scope and group key; all open again on reload. */
+  folded: Set<string>
   /** Whether this session wrote a heartbeat it has not removed yet. */
   isBeating: boolean
   /** What the last refresh saw, to redraw and re-badge only on change. */
@@ -97,6 +99,11 @@ function pickTab($: any, st: PaneState, tab: Column): void {
 
 function toggleSettings($: any, st: PaneState): void {
   st.isSettingsOpen = !st.isSettingsOpen
+  $.ui.invalidate('ui.render')
+}
+
+function toggleFold($: any, st: PaneState, key: string): void {
+  if (!st.folded.delete(key)) st.folded.add(key)
   $.ui.invalidate('ui.render')
 }
 
@@ -374,6 +381,8 @@ async function draw($: any, e: any, st: PaneState) {
     onCancelDeadline: () => cancelDeadline($, st),
     onShowMonth: month => { st.edit.month = month; $.ui.invalidate('ui.render') },
     onClearDeadline: theme => clearDeadline($, st, theme),
+    isFolded: key => st.folded.has(key),
+    onToggleFold: key => toggleFold($, st, key),
   }
   const placement = e.props?.placement
   if (placement === 'widget') return widgetView(c, () => reopenAs($))
@@ -418,7 +427,7 @@ async function openWidget($: any): Promise<void> {
 /** `/inbox`, `/inbox board`, `/inbox rules`, `/inbox eval`, the pane in its three seats, the badge and the pane heartbeat. */
 export function registerPane(on: On): void {
   const st: PaneState = {
-    tab: null, isSettingsOpen: false, isSnoozedOpen: false, isBeating: false, seen: null, isDemo: false, demoThemes: {}, demoDues: {}, demoPrefs: null,
+    tab: null, isSettingsOpen: false, isSnoozedOpen: false, folded: new Set(), isBeating: false, seen: null, isDemo: false, demoThemes: {}, demoDues: {}, demoPrefs: null,
     edit: { picking: null, newThemeFor: null, deadline: null, deadlineText: '', isDeadlineInvalid: false },
   }
   let started = false

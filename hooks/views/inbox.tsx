@@ -2,7 +2,7 @@ import type { BoardSession, Column } from '../core/types'
 import { sortRows } from '../core/group'
 import { dueLabel } from '../core/format'
 import {
-  insetOf, EMPTY_COPY, type ViewCtx, countOf, errorLine, footers, groupedRows, headingParts, midnightOf, row,
+  insetOf, STRIP_FILL, EMPTY_COPY, type ViewCtx, countOf, errorLine, footers, groupedRows, headingParts, midnightOf, row,
 } from './row'
 
 import type { Grouping } from '../core/group'
@@ -34,7 +34,6 @@ const GROUP_OPTIONS: readonly { value: Grouping; label: string }[] = [
 ]
 
 /** Behind the tab strip: a neutral fill. The terminal draws no alpha, so there the selected tab's chrome alone marks it. */
-const STRIP_FILL = 'rgba(127, 127, 127, 0.12)'
 
 /** The plain one-glyph ⋯ that opens and closes the settings panel. */
 export function moreButton(c: ViewCtx, o: InboxOpts) {

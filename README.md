@@ -40,7 +40,7 @@ In the desktop app, where `/plugin` doesn't run: click **+** next to the prompt 
 - **The status line** shows `N need you` while anything is waiting.
 - **Click a session's name** to jump to it. Desktop sessions switch the app's main window to that chat. Terminal and background sessions can't be switched to, so the inbox copies `claude --resume <id>` and shows `Copied resume command`.
 
-Each row shows the session's name and how long it has been in its state. Under that: the section, or the folder behind a small folder icon in the row icon's colour (a trailing `/` on the terminal), where it runs (desktop, terminal, VS Code, background) and any deadline. Then, by tab:
+Each row shows the session's name and how long it has been in its state. Under that: the folder behind a small folder icon in the row icon's colour (a trailing `/` on the terminal), where it runs (desktop, terminal, VS Code, background) and any deadline. Then, by tab:
 
 - **Needs you:** what it's waiting on, such as `Allow npm test?` for a permission prompt, or the question Claude asked. A reply with no question shows its wrap-up line.
 - **Working:** the start of the first prompt.
@@ -91,7 +91,7 @@ The decision logic is pure TypeScript in [`hooks/core/`](hooks/core), unit-teste
 
 ## Sections
 
-**Group by** in the inbox settings (**⋯**) offers **Status**, **Section** and **Folder**. Folder is the session's git repository, else its working folder. Chats in the desktop app's scratch folders, temp folders or your home folder go under **No folder**.
+**Group by** in the inbox settings (**⋯**) offers **Status**, **Section** and **Folder**. Folder is the session's git repository, else its working folder. Chats in the desktop app's scratch folders, temp folders or your home folder go under **No folder**. Each group sits under a header on a light grey band, with its name and how many sessions it holds. Press a header to fold the group (▾ turns ▸) and again to open it; groups open again when the pane reloads.
 
 A session's section comes from, in order of precedence:
 
@@ -101,7 +101,7 @@ A session's section comes from, in order of precedence:
 
 **Rules.** Type `/inbox rules` to create your rules file at `~/.claude/skills/agent-inbox-themes/SKILL.md`, copied from [the example](examples/agent-inbox-themes/SKILL.md). Write one plain-English rule per line, such as "Video scripts, thumbnails and channel ideas go under YouTube." Haiku reads them for every session it sorts. With no file, Haiku sorts on its own judgement.
 
-**Deadlines.** When a session's name or first prompt states a deadline ("due Friday", "by Jan 15"), Haiku extracts it and sets it on the section. By default, sessions sort by their section's deadline, soonest first. Turn on **Sort by waiting time** in settings (**⋯**) to put the session blocked on you longest first; its section moves to the top. Within 3 days the tag turns red (`due in 2 days`, `due today`, `overdue`). Hover a section label for **Set deadline** or **Clear deadline**. Set deadline opens a month calendar: click a day, or type a date like `Dec 20`, `20 Dec` or `2026-12-20`. A deadline you set or clear by hand wins over an extracted one.
+**Deadlines.** When a session's name or first prompt states a deadline ("due Friday", "by Jan 15"), Haiku extracts it and sets it on the section. By default, sessions sort by their section's deadline, soonest first. Turn on **Sort by waiting time** in settings (**⋯**) to put the session blocked on you longest first; its section moves to the top. Within 3 days the tag turns red (`due in 2 days`, `due today`, `overdue`). Hover a section header for **Set deadline** or **Clear deadline**. Set deadline opens a month calendar: click a day, or type a date like `Dec 20`, `20 Dec` or `2026-12-20`. A deadline you set or clear by hand wins over an extracted one.
 
 **Re-sort all sections** (in settings, when grouping by Section) clears every section you didn't pick by hand, so Haiku sorts those sessions again with your current rules.
 

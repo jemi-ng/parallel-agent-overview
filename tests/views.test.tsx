@@ -105,10 +105,10 @@ const parentOf = (t: any, text: string): any => {
   }
 }
 
-/** Section labels: each Text right after a `▾ ` Text, kept when it matches `re`. */
+/** Section labels: each Text right after a `▾ ` or `▸ ` Text, kept when it matches `re`. */
 const sectionLabels = async (ui: any, re: RegExp): Promise<string[]> => {
   const all: string[] = (await ui.findAll({ type: 'Text' })).map((x: any) => x.text as string)
-  return all.filter((t, i) => i > 0 && all[i - 1] === '▾ ' && re.test(t))
+  return all.filter((t, i) => i > 0 && (all[i - 1] === '▾ ' || all[i - 1] === '▸ ') && re.test(t))
 }
 
 const MIN = 60_000
@@ -408,14 +408,53 @@ for (const surface of SURFACES) {
     const labels = await sectionLabels(ui, /^(alpha|beta|gamma)$/)
     // Needs you: beta, alpha; Working: beta, alpha; Done: alpha, gamma. Rows don't repeat their label.
     expect(labels).toEqual(['beta', 'alpha', 'beta', 'alpha', 'alpha', 'gamma'])
-    expect((await ui.find({ type: 'Text', text: 'gamma' }))?.props.dimColor).toBe(true)
-    expect((await ui.find({ type: 'Text', text: 'gamma' }))?.props.weight).toBe('medium')
+    expect((await ui.find({ type: 'Text', text: 'gamma' }))?.props.dimColor).toBeFalsy()
+    expect((await ui.find({ type: 'Text', text: 'gamma' }))?.props.weight).toBe('semibold')
     expect((await ui.find({ type: 'Text', text: 'gamma' }))?.props.wrap).toBe('truncate-end')
     // The label's Box takes the row's slack at width 0, so a long label cuts with … and the due tag stays seated.
-    const box = parentOf(await ui.drawn(), 'gamma')
+    const box = holderOf(await ui.drawn(), 'fold-done-/Users/me/code/gamma')
     expect(box?.props.width).toBe(0)
     expect(box?.props.flexGrow).toBe(1)
     expect(await ui.find({ text: /\(\d+\)$/ })).toBeUndefined()
+    await ui.unmount()
+  })
+
+  test(`section headers: a band at the left edge, the label bold with its count (${surface})`, async ($, on) => {
+    boot(on)
+    mem.set('prefs', { grouping: 'project' })
+    const ui: any = await $.ui.mount(pane(surface, 'dock'))
+    const drawn = await ui.drawn()
+    const key = 'fold-needs-/Users/me/code/beta'
+    expect((await ui.find({ key }))?.text).toBe('▾ beta')
+    const label = await ui.find({ type: 'Text', text: 'beta' })
+    expect(label?.props.weight).toBe('semibold')
+    expect(label?.props.dimColor).toBeFalsy()
+    // The band is the whole header line: the label column, then the due tag and deadline controls.
+    const header = byKey(drawn, 'section-needs-/Users/me/code/beta')
+    expect(byKey(header, key)).toBeDefined()
+    expect(header?.props.backgroundColor).toBe(surface === 'desktop' ? 'rgba(127, 127, 127, 0.12)' : undefined)
+    expect(header?.props.paddingLeft ?? 0).toBe(0)
+    // The count sits after the label, dim, as a bare number.
+    expect(holderOf(drawn, key)?.children?.at(-1)?.type).toBe('Text')
+    expect((await ui.find({ type: 'Text', text: /^1$/ }))?.props.dimColor).toBe(true)
+    await ui.unmount()
+  })
+
+  test(`pressing a section header folds its rows and pressing again opens them (${surface})`, async ($, on) => {
+    boot(on)
+    mem.set('prefs', { grouping: 'project' })
+    const ui: any = await $.ui.mount(pane(surface, 'dock'))
+    const key = 'fold-needs-/Users/me/code/beta'
+    expect(await ui.find({ text: 'Fix the push hook' })).toBeDefined()
+    await ui.press({ key })
+    expect(await ui.find({ text: 'Fix the push hook' })).toBeUndefined()
+    expect((await ui.find({ key }))?.text).toBe('▸ beta')
+    // The other section stays open, and the folded one still counts its rows.
+    expect(await ui.find({ text: 'Pick a database' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^1$/ })).toBeDefined()
+    await ui.press({ key })
+    expect(await ui.find({ text: 'Fix the push hook' })).toBeDefined()
+    expect((await ui.find({ key }))?.text).toBe('▾ beta')
     await ui.unmount()
   })
 

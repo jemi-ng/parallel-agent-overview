@@ -20,10 +20,9 @@ const TILE_TINTS: readonly { hex: string }[] = [
 /** The No folder tint: neutral grey. */
 const NEUTRAL_TILE = { hex: '#8a8a8a' }
 
-/** The dot and icon cells, each with its gap: the text column starts this far in. */
+/** The dot and icon cells; each is followed by a one-column gap. */
 const DOT_WIDTH = 1
 const ICON_WIDTH = 2
-const LEAD = DOT_WIDTH + 1 + ICON_WIDTH + 1
 /** The ring needs this many columns of dock; narrower, the gauge keeps its number alone. */
 const RING_MIN_COLS = 40
 
@@ -76,6 +75,9 @@ export type ViewCtx = {
   onCancelDeadline: () => void
   onShowMonth: (month: string) => void
   onClearDeadline: (theme: string) => Promise<void> | void
+  /** Whether this pane has the section keyed `key` (scope, then group key) folded. */
+  isFolded: (key: string) => boolean
+  onToggleFold: (key: string) => void
 }
 
 /** Which session's theme is being typed, and which group label's deadline is being edited. */
@@ -348,21 +350,30 @@ export function row(c: ViewCtx, s: BoardSession, cols: number, o: RowOpts = {}) 
   )
 }
 
-/** A section label's words: a dim `▾ `, then the label at medium weight. */
-function sectionTitle(c: ViewCtx, label: string) {
-  const { Box, Text } = c.E
+/** The tab strip's and section bands' fill: a light grey wash that reads on light and dark. */
+export const STRIP_FILL = 'rgba(127, 127, 127, 0.12)'
+
+/**
+ * A section's header line, on a grey band at the left edge: a button with `▾ ` (open) or `▸ ` (folded) and the
+ * label at semibold, then the section's row count dim; `extra` (the due tag and deadline controls) sits at the right.
+ */
+function sectionHeader(c: ViewCtx, foldKey: string, label: string, count: number, extra?: unknown) {
+  const { Box, Button, Text } = c.E
+  const isFolded = c.isFolded(foldKey)
   return (
-    <Box flexDirection="row" flexGrow={1} width={0}>
-      <Text dimColor>{'▾ '}</Text>
-      <Text dimColor weight="medium" wrap="truncate-end">{label}</Text>
+    <Box key={`section-${foldKey}`} flexDirection="row" columnGap={2} alignItems="center" marginBottom={1}
+      backgroundColor={c.surface === 'terminal' ? undefined : STRIP_FILL}>
+      <Box flexDirection="row" columnGap={1} alignItems="center" flexGrow={1} width={0}>
+        <Button key={`fold-${foldKey}`} plain label={`${label}, ${count}, ${isFolded ? 'folded' : 'open'}`}
+          onPress={() => c.onToggleFold(foldKey)}>
+          <Text dimColor>{isFolded ? '▸ ' : '▾ '}</Text>
+          <Text weight="semibold" wrap="truncate-end">{label}</Text>
+        </Button>
+        <Text dimColor>{String(count)}</Text>
+      </Box>
+      {extra}
     </Box>
   )
-}
-
-/** A dim label over a group of rows, lined up with the rows' text column. */
-function groupLabel(c: ViewCtx, label: string) {
-  const { Box } = c.E
-  return <Box paddingLeft={LEAD + insetOf(c)} marginBottom={1}>{sectionTitle(c, label)}</Box>
 }
 
 /** Set deadline, or Clear deadline when one is set: revealed on hover where there is hover. */
@@ -436,22 +447,20 @@ function deadlineEditor(c: ViewCtx) {
   )
 }
 
-/** A theme's label: its name, its deadline tag (red when due soon), and the deadline controls. */
-function themeLabel(c: ViewCtx, key: string, label: string, scope: string) {
+/** A theme's header: the band, with its deadline tag (red when due soon) and deadline controls at the right. */
+function themeHeader(c: ViewCtx, key: string, label: string, scope: string, count: number) {
   const { Box, Text } = c.E
   const isSorted = key !== UNSORTED_KEY
   const due = isSorted ? c.themeDueOf(label) : undefined
   const tag = dueLabel(due, c.now)
   const isEditing = isSorted && c.edit.deadline?.theme === label && c.edit.deadline.scope === scope
+  const extra = [
+    tag && (tag.isSoon ? <Text color="error">{tag.text}</Text> : <Text dimColor>{tag.text}</Text>),
+    isSorted && !isEditing && deadlineButton(c, label, scope, due),
+  ]
   return (
-    <Box key={`group-${scope}-${key}`} flexDirection="column" paddingLeft={LEAD + insetOf(c)} marginBottom={1}>
-      <Box flexDirection="row" columnGap={2} alignItems="center">
-        {sectionTitle(c, label)}
-        {tag && (tag.isSoon
-          ? <Text color="error">{tag.text}</Text>
-          : <Text dimColor>{tag.text}</Text>)}
-        {isSorted && !isEditing && deadlineButton(c, label, scope, due)}
-      </Box>
+    <Box key={`group-${scope}-${key}`} flexDirection="column">
+      {sectionHeader(c, `${scope}-${key}`, label, count, extra)}
       {isEditing && deadlineEditor(c)}
     </Box>
   )
@@ -461,7 +470,7 @@ const UNSORTED_KEY = 'unsorted'
 
 /**
  * The rows of `column` among `pool`: under Status a flat list in `sortRows` order; under Project or Theme one
- * dim label per group, in the order `groupSessions` gives the whole pool, so groups line up across columns.
+ * banded, foldable header per group, in the order `groupSessions` gives the whole pool, so groups line up across columns.
  * `scope` tells apart labels drawn more than once in one pane (a column, or Done's Today and Earlier).
  */
 export function groupedRows(c: ViewCtx, pool: BoardSession[], column: Column, cols: number, scope: string = column) {
@@ -478,12 +487,16 @@ export function groupedRows(c: ViewCtx, pool: BoardSession[], column: Column, co
         : { key: UNSORTED_KEY, label: NOT_SORTED, due: by === 'theme' ? undefined : c.dueOf(s) }
     },
   }, c.now, c.prefs.sortBy)
-  return groups.filter(g => g.rows[column].length > 0).map(g => (
-    <Box flexDirection="column">
-      {by === 'theme' ? themeLabel(c, g.key, g.label, scope) : groupLabel(c, g.label)}
-      {g.rows[column].map(s => row(c, s, cols, by === 'theme' ? { isDueShown: false } : { isProjectShown: false }))}
-    </Box>
-  ))
+  return groups.filter(g => g.rows[column].length > 0).map(g => {
+    const rows = g.rows[column]
+    const foldKey = `${scope}-${g.key}`
+    return (
+      <Box flexDirection="column">
+        {by === 'theme' ? themeHeader(c, g.key, g.label, scope, rows.length) : sectionHeader(c, foldKey, g.label, rows.length)}
+        {!c.isFolded(foldKey) && rows.map(s => row(c, s, cols, by === 'theme' ? { isDueShown: false } : { isProjectShown: false }))}
+      </Box>
+    )
+  })
 }
 
 /** Neutral grey, so Working stays neutral; it pulses only where the viewer allows motion. */
