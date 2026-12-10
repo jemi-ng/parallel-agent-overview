@@ -107,7 +107,7 @@ A session's section comes from, in order of precedence:
 
 **Re-sort all sections** (in settings, when grouping by Section) clears every section you didn't pick by hand, so Haiku sorts those sessions again with your current rules.
 
-![The inbox grouped by section: Job hunt due in 2 days, Photo app due Dec 18](docs/screenshots/group-by-section.png)
+![The inbox grouped by section with the settings panel open: Job hunt due in 2 days, Photo app due Dec 20](docs/screenshots/group-by-section.png)
 
 ## Evaluation
 
