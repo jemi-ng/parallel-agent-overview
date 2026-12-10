@@ -18,7 +18,7 @@ Requires the Claude desktop app on macOS, or Claude Code 2.1.335 or later in a t
 At the prompt of a terminal Claude Code session:
 
 ```
-/plugin install agent-inbox --marketplace jemi-ng/agent-inbox
+/plugin install agent-inbox --marketplace jemi-ng/parallel-agent-overview
 ```
 
 Answer `y` to add the marketplace, then press Enter to install at the user scope. The mod is active in that session straight away, and in every session you start after, including the desktop app's Code tab.
@@ -26,10 +26,10 @@ Answer `y` to add the marketplace, then press Enter to install at the user scope
 From a shell instead:
 
 ```sh
-claude plugin install agent-inbox --marketplace jemi-ng/agent-inbox
+claude plugin install agent-inbox --marketplace jemi-ng/parallel-agent-overview
 ```
 
-In the desktop app, where `/plugin` doesn't run: click **+** next to the prompt box, then **Plugins**, **Add marketplace** with `jemi-ng/agent-inbox`, then **Add plugin**.
+In the desktop app, where `/plugin` doesn't run: click **+** next to the prompt box, then **Plugins**, **Add marketplace** with `jemi-ng/parallel-agent-overview`, then **Add plugin**.
 
 ## Use it
 
@@ -170,11 +170,11 @@ Both need Claude Code 2.1.335 or later; earlier builds reject the `session.state
 To run a working copy, add its folder as a marketplace and install from it:
 
 ```sh
-claude plugin marketplace add /path/to/agent-inbox
-claude plugin install agent-inbox --marketplace /path/to/agent-inbox
+claude plugin marketplace add /path/to/parallel-agent-overview
+claude plugin install agent-inbox --marketplace /path/to/parallel-agent-overview
 ```
 
-A plugin installed from a folder marketplace is read straight from that folder, so after an edit `/reload-plugins` picks it up with no reinstall. For a single session, `claude --plugin-dir /path/to/agent-inbox` works too. Keep one install at a time: two copies keep separate stores.
+A plugin installed from a folder marketplace is read straight from that folder, so after an edit `/reload-plugins` picks it up with no reinstall. For a single session, `claude --plugin-dir /path/to/parallel-agent-overview` works too. Keep one install at a time: two copies keep separate stores.
 
 The design spec and the spikes that tested its assumptions are in [`docs/`](docs).
 
