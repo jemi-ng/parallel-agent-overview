@@ -1,6 +1,6 @@
 import type { Column } from '../core/types'
 import { clearDoneButton, moreButton, settingsPanel, snoozedList, type InboxOpts } from './inbox'
-import { EMPTY_COPY, type ViewCtx, countOf, errorLine, footers, groupedRows, headingParts, pulse } from './row'
+import { EMPTY_COPY, insetOf, type ViewCtx, countOf, errorLine, footers, groupedRows, headingParts, pulse } from './row'
 
 const COLUMNS: Column[] = ['needs', 'working', 'done']
 const GAP = 2
@@ -8,23 +8,27 @@ const GAP = 2
 /** Equal thirds: weighting by column starved Done, usually the longest, while Needs you sat mostly empty. */
 const colWidth = (c: ViewCtx) => Math.max(8, Math.floor((c.cols - 2 * GAP) / 3))
 
-/** The full board: ⋯ and the settings panel, then three equal columns headed like the tabs, rows grouped by the current grouping. */
+/** The full board: three equal columns headed like the tabs (⋯ at the right of Done's), the settings panel above them when open, rows grouped by the current grouping. */
 export function boardView(c: ViewCtx, o: InboxOpts) {
   const { Box, Text } = c.E
   const heading = (column: Column) => (
     <Box flexDirection="row" columnGap={1} alignItems="center" marginBottom={1}>
       {column === 'working' && countOf(c.snapshot, 'working') > 0 && pulse(c)}
       <Text weight="semibold">{headingParts(c, column)}</Text>
+      {column === 'done' && <Box flexGrow={1} />}
+      {column === 'done' && moreButton(c, o)}
     </Box>
   )
   return (
     <Box flexDirection="column">
-      <Box flexDirection="row" justifyContent="flex-end" alignItems="center" marginBottom={1}>
-        {moreButton(c, o)}
-      </Box>
+      {c.isEmpty && (
+        <Box flexDirection="row" justifyContent="flex-end" alignItems="center" marginBottom={1}>
+          {moreButton(c, o)}
+        </Box>
+      )}
       {o.isSettingsOpen && settingsPanel(c, o)}
       {errorLine(c)}
-      {c.isEmpty ? <Text dimColor>{EMPTY_COPY}</Text> : (
+      {c.isEmpty ? <Box paddingLeft={insetOf(c)}><Text dimColor>{EMPTY_COPY}</Text></Box> : (
         <Box flexDirection="row" columnGap={GAP}>
           {COLUMNS.map(column => (
             <Box key={`board-col-${column}`} flexDirection="column" flexGrow={1} width={0}>

@@ -2,7 +2,7 @@ import type { BoardSession, Column } from '../core/types'
 import { sortRows } from '../core/group'
 import { dueLabel } from '../core/format'
 import {
-  EMPTY_COPY, type ViewCtx, countOf, errorLine, footers, groupedRows, headingParts, midnightOf, row,
+  insetOf, EMPTY_COPY, type ViewCtx, countOf, errorLine, footers, groupedRows, headingParts, midnightOf, row,
 } from './row'
 
 import type { Grouping } from '../core/group'
@@ -42,28 +42,36 @@ export function moreButton(c: ViewCtx, o: InboxOpts) {
   return <Button key="toggle-settings" plain onPress={o.onToggleSettings}>⋯</Button>
 }
 
-/** A setting as one plain Button: its label, then `On` in green or `Off` dimmed (a Button takes no layout, so a space parts them); a dim hint under it. */
+/**
+ * A setting across the panel's width: its label (and a dim hint under it) takes the room left over, cut with … when
+ * narrow, and `On` in green or `Off` dimmed sits at the right edge. A Button takes no layout, so the label and the
+ * state are two Buttons doing the same thing; `key` is the state's, the label's is `<key>-label`.
+ */
 export function switchLine(c: ViewCtx, key: string, label: string, isOn: boolean, onPress: () => unknown, hint?: string) {
   const { Box, Button, Text } = c.E
+  const spoken = `${label}, ${isOn ? 'on' : 'off'}`
   return (
-    <Box flexDirection="column">
-      <Button key={key} plain label={`${label}, ${isOn ? 'on' : 'off'}`} onPress={onPress}>
-        <Text>{label}</Text>
-        {' '}
+    <Box flexDirection="row" columnGap={2} alignItems="flex-start">
+      <Box flexDirection="column" flexGrow={1} width={0}>
+        <Button key={`${key}-label`} plain label={spoken} onPress={onPress}>
+          <Text wrap="truncate-end">{label}</Text>
+        </Button>
+        {hint && <Box paddingLeft={insetOf(c)}><Text dimColor wrap="truncate-end">{hint}</Text></Box>}
+      </Box>
+      <Button key={key} plain label={spoken} onPress={onPress}>
         {isOn ? <Text color="success">On</Text> : <Text dimColor>Off</Text>}
       </Button>
-      {hint && <Text dimColor>{hint}</Text>}
     </Box>
   )
 }
 
-/** Group by as a segmented strip: the picked grouping filled, the others plain. */
+/** Group by: the label at the left, a segmented strip at the right edge (the picked grouping filled, the others plain). */
 function groupBy(c: ViewCtx, o: InboxOpts) {
   const { Box, Button, Text } = c.E
   return (
-    <Box flexDirection="row" flexWrap="wrap" columnGap={1} alignItems="center">
-      <Text dimColor>Group by</Text>
-      <Box flexDirection="row" columnGap={1} alignItems="center"
+    <Box flexDirection="row" columnGap={2} alignItems="center">
+      <Box paddingLeft={insetOf(c)} flexGrow={1} width={0}><Text dimColor wrap="truncate-end">Group by</Text></Box>
+      <Box flexDirection="row" columnGap={1} alignItems="center" flexShrink={0} paddingRight={insetOf(c)}
         backgroundColor={c.surface === 'terminal' ? undefined : STRIP_FILL}>
         {GROUP_OPTIONS.map(({ value, label }) => value === c.prefs.grouping
           ? <Button key={`group-${value}`} variant="secondary" onPress={() => o.onGroupBy(value)}>{label}</Button>
@@ -110,7 +118,7 @@ function topRow(c: ViewCtx, o: InboxOpts) {
 
 function quiet(c: ViewCtx, text: string) {
   const { Box, Text } = c.E
-  return <Box marginBottom={1}><Text dimColor>{text}</Text></Box>
+  return <Box marginBottom={1} paddingLeft={insetOf(c)}><Text dimColor>{text}</Text></Box>
 }
 
 /** The `N snoozed` toggle and, when open, the snoozed rows. */
@@ -153,7 +161,7 @@ function needsTab(c: ViewCtx, o: InboxOpts) {
   const next = nextDeadline(c)
   return [
     needs.length > 0 ? groupedRows(c, needs, 'needs', c.cols) : [
-      <Box key="needs-empty" flexDirection="column" marginBottom={1}>
+      <Box key="needs-empty" flexDirection="column" marginBottom={1} paddingLeft={insetOf(c)}>
         <Text weight="semibold">Nothing needs you right now</Text>
         {working > 0 && <Text dimColor>{`${working} working`}</Text>}
         {next && (
@@ -186,7 +194,7 @@ function doneTab(c: ViewCtx, o: InboxOpts) {
   const midnight = midnightOf(c.now)
   const part = (label: string, pool: BoardSession[]) => pool.length > 0 && (
     <Box flexDirection="column">
-      <Box marginBottom={1}><Text dimColor>{label}</Text></Box>
+      <Box marginBottom={1} paddingLeft={insetOf(c)}><Text dimColor>{label}</Text></Box>
       {groupedRows(c, pool, 'done', c.cols, label.toLowerCase())}
     </Box>
   )
@@ -205,7 +213,7 @@ export function inboxView(c: ViewCtx, o: InboxOpts) {
       {topRow(c, o)}
       {o.isSettingsOpen && settingsPanel(c, o)}
       {errorLine(c)}
-      {c.isEmpty ? <Text dimColor>{EMPTY_COPY}</Text> : (
+      {c.isEmpty ? <Box paddingLeft={insetOf(c)}><Text dimColor>{EMPTY_COPY}</Text></Box> : (
         <Box flexDirection="column">
           {o.tab === 'needs' ? needsTab(c, o) : o.tab === 'working' ? workingTab(c) : doneTab(c, o)}
         </Box>

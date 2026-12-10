@@ -129,7 +129,7 @@ export const projectOf = (c: ViewCtx, s: BoardSession) => c.snapshot.projects[s.
 /** Whether the surface reveals on hover: the desktop app; the terminal has no pointer. */
 const hasHover = (c: ViewCtx) => c.surface === 'desktop'
 /** A plain Button insets its text on the desktop; lines beneath it line up with that. */
-const insetOf = (c: ViewCtx) => (c.surface === 'desktop' ? BUTTON_INSET : 0)
+export const insetOf = (c: ViewCtx) => (c.surface === 'desktop' ? BUTTON_INSET : 0)
 
 /** A stable small hash of a string, for picking a tint. */
 const hash = (text: string): number => {
@@ -490,7 +490,7 @@ export function headingParts(c: ViewCtx, column: Column): unknown[] {
 /** The refresh error above the rows, or nothing. */
 export function errorLine(c: ViewCtx) {
   const { Box, Text } = c.E
-  return c.snapshot.error ? <Box marginBottom={1}><Text>{c.snapshot.error}</Text></Box> : null
+  return c.snapshot.error ? <Box marginBottom={1} paddingLeft={insetOf(c)}><Text>{c.snapshot.error}</Text></Box> : null
 }
 
 /** Dim footers: desktop history missing; on a surface without hover, the unknown-status copy. */
@@ -500,7 +500,7 @@ export function footers(c: ViewCtx) {
   const isHistoryMissing = c.snapshot.appSource === 'unavailable'
   if (!isUnknown && !isHistoryMissing && !c.isDemo) return null
   return (
-    <Box flexDirection="column" marginTop={1}>
+    <Box flexDirection="column" marginTop={1} paddingLeft={insetOf(c)}>
       {c.isDemo && <Text dimColor>{DEMO_LINE}</Text>}
       {isUnknown && <Text dimColor>? {UNKNOWN_COPY}</Text>}
       {isHistoryMissing && <Text dimColor>{HISTORY_COPY}</Text>}

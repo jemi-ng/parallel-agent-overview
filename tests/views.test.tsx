@@ -464,8 +464,8 @@ for (const surface of SURFACES) {
     const line = await ui.find({ key: 'toggle-notify' })
     expect(line?.props.plain).toBe(true)
     expect(line?.props.label).toBe('Notify when a session needs you, on')
-    expect(line?.text).toContain('Notify when a session needs you')
-    expect(line?.text).toContain('On')
+    expect((await ui.find({ key: 'toggle-notify-label' }))?.text).toBe('Notify when a session needs you')
+    expect(line?.text).toBe('On')
     expect((await ui.find({ type: 'Text', text: 'On' }))?.props.color).toBe('success')
     await ui.press({ key: 'toggle-notify' })
     expect(prefsIn().notify).toBe(false)
@@ -505,6 +505,65 @@ for (const surface of SURFACES) {
     await again.press({ key: 'toggle-settings' })
     expect(await again.find({ key: 'group-project' })).toBeUndefined()
     await again.unmount()
+  })
+
+  test(`settings panel: the hint and Group by line up with the switch lines' text (${surface})`, async ($, on) => {
+    boot(on)
+    const ui: any = await $.ui.mount(pane(surface, 'dock'))
+    await ui.press({ key: 'toggle-settings' })
+    const drawn = await ui.drawn()
+    // A plain Button's text sits BUTTON_INSET in on the desktop; plain Text beside it pads by the same.
+    const inset = surface === 'desktop' ? 0.5 : 0
+    expect(parentOf(drawn, 'Off sorts by deadline')?.props.paddingLeft ?? 0).toBe(inset)
+    expect(parentOf(drawn, 'Group by')?.props.paddingLeft ?? 0).toBe(inset)
+    // On/Off end BUTTON_INSET short of the right edge; the Group by strip ends there too.
+    expect(holderOf(drawn, 'group-status')?.props.paddingRight ?? 0).toBe(inset)
+    await ui.unmount()
+  })
+
+  test(`settings panel: each line spans the panel, label at the left and its state at the right edge (${surface})`, async ($, on) => {
+    boot(on)
+    const ui: any = await $.ui.mount(pane(surface, 'dock'))
+    await ui.press({ key: 'toggle-settings' })
+    const drawn = await ui.drawn()
+    const lines: [string, string][] = [
+      ['toggle-sort', 'Sort by waiting time'],
+      ['toggle-notify', 'Notify when a session needs you'],
+      ['toggle-auto-open', 'Open in every chat'],
+    ]
+    for (const [key, label] of lines) {
+      // The label takes the room left over, so the state is pushed to the right edge at any width.
+      const labelColumn = holderOf(drawn, `${key}-label`)
+      expect(labelColumn?.props.flexGrow).toBe(1)
+      expect(labelColumn?.props.width).toBe(0)
+      expect((await ui.find({ key: `${key}-label` }))?.text).toBe(label)
+      expect(byKey(drawn, `${key}-label`)?.children?.[0]?.props?.wrap).toBe('truncate-end')
+      const line = holderOf(drawn, key)
+      expect(line?.props.flexDirection).toBe('row')
+      expect(line?.children.at(-1)?.props.key).toBe(key)
+      expect(byKey(line, `${key}-label`)).toBeDefined()
+    }
+    // The hint sits under its label, in the label column.
+    expect(parentOf(holderOf(drawn, 'toggle-sort-label'), 'Off sorts by deadline')).toBeDefined()
+    // Group by: the label takes the room, the strip sits at the right edge.
+    const groupLabel = parentOf(drawn, 'Group by')
+    expect(groupLabel?.props.flexGrow).toBe(1)
+    expect(groupLabel?.props.width).toBe(0)
+    // Pressing the label flips the setting too.
+    await ui.press({ key: 'toggle-notify-label' })
+    expect(prefsIn().notify).toBe(false)
+    expect((await ui.find({ key: 'toggle-notify' }))?.text).toBe('Off')
+    await ui.unmount()
+  })
+
+  test(`Today and the demo note start on the same edge as the buttons' text (${surface})`, async ($, on) => {
+    boot(on)
+    const ui: any = await $.ui.mount(pane(surface, 'dock'))
+    await ui.press({ key: 'tab-done' })
+    const drawn = await ui.drawn()
+    const inset = surface === 'desktop' ? 0.5 : 0
+    expect(parentOf(drawn, 'Today')?.props.paddingLeft ?? 0).toBe(inset)
+    await ui.unmount()
   })
 
   test(`settings shows Sort by waiting time; on reorders Needs you and persists (${surface})`, async ($, on) => {
@@ -660,6 +719,8 @@ test('a wide dock keeps ⋯, the settings panel, the snoozed list and Clear done
   const ui: any = await $.ui.mount(pane('desktop', 'dock', 140))
   expect(await ui.find({ key: 'board-col-needs' })).toBeDefined()
   expect((await ui.find({ key: 'toggle-settings' }))?.text).toBe('⋯')
+  // ⋯ sits at the right of the Done heading, not on a row of its own.
+  expect(byKey(byKey(await ui.drawn(), 'board-col-done'), 'toggle-settings')).toBeDefined()
   expect(await ui.find({ key: 'tab-needs' })).toBeUndefined()
   expect(await ui.find({ key: 'toggle-notify' })).toBeUndefined()
   await ui.press({ key: 'toggle-settings' })
@@ -795,6 +856,8 @@ test('/inbox demo swaps in made-up sessions with a demo line; again goes back; p
   const ui: any = await $.ui.mount(pane('desktop', 'dock'))
   expect(await ui.find({ text: 'Fix the push hook' })).toBeUndefined()
   expect(await ui.find({ text: DEMO_LINE })).toBeDefined()
+  // The demo note starts on the same edge as the buttons' text.
+  expect(parentOf(await ui.drawn(), DEMO_LINE)?.props.paddingLeft).toBe(0.5)
   expect(statuses.at(-1)).toBe('2 need you')
   await ui.unmount()
   const board: any = await $.ui.mount(pane('desktop', 'full'))
@@ -891,7 +954,7 @@ test('settings toggle Open in every chat', async ($, on) => {
   await ui.press({ key: 'toggle-settings' })
   const line = await ui.find({ key: 'toggle-auto-open' })
   expect(line?.props.label).toBe('Open in every chat, on')
-  expect(line?.text).toContain('Open in every chat')
+  expect((await ui.find({ key: 'toggle-auto-open-label' }))?.text).toBe('Open in every chat')
   await ui.press({ key: 'toggle-auto-open' })
   expect((mem.get('prefs') as any).autoOpen).toBe(false)
   expect((await ui.find({ key: 'toggle-auto-open' }))?.text).toContain('Off')
