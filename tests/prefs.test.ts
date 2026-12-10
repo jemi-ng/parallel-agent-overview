@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { DEFAULT_PREFS, applyPrefs, needsCount, parsePrefs, prunePrefs, surfaceLabel, type Prefs } from '../hooks/core/prefs'
+import { DEFAULT_PREFS, applyPrefs, markDone, needsCount, parsePrefs, prunePrefs, surfaceLabel, type Prefs } from '../hooks/core/prefs'
 import { updatePrefs } from '../hooks/store'
 import type { BoardSession } from '../hooks/core/types'
 
@@ -9,7 +9,7 @@ const prefs = (p: Partial<Prefs>): Prefs => ({ ...DEFAULT_PREFS, ...p })
 const ids = (xs: BoardSession[]) => xs.map(x => x.id)
 
 test('defaults: notify on, grouped by status, nothing snoozed or cleared', () => {
-  expect(DEFAULT_PREFS).toEqual({ notify: true, autoOpen: true, grouping: 'status', sortBy: 'deadline', snoozed: {}, clearedDone: {} })
+  expect(DEFAULT_PREFS).toEqual({ notify: true, autoOpen: true, grouping: 'status', sortBy: 'deadline', snoozed: {}, clearedDone: {}, markedDone: {} })
 })
 
 test('parsePrefs fills defaults and drops junk; notify stays on unless false', () => {
@@ -25,6 +25,37 @@ test('parsePrefs fills defaults and drops junk; notify stays on unless false', (
   expect(parsePrefs({ snoozed: { a: { until: 5, column: 'needs' }, b: { until: 'x' }, c: null } }).snoozed)
     .toEqual({ a: { until: 5, column: 'needs' } })
   expect(parsePrefs({ clearedDone: { a: 7, b: 'x' } }).clearedDone).toEqual({ a: 7 })
+  expect(parsePrefs({ markedDone: { a: 7, b: 'x' } }).markedDone).toEqual({ a: 7 })
+  expect(parsePrefs({ reviewFrom: 9 }).reviewFrom).toBe(9)
+  expect(parsePrefs({ reviewFrom: 'x' })).not.toHaveProperty('reviewFrom')
+})
+
+const cols = (xs: BoardSession[]) => xs.map(x => [x.id, x.column])
+
+test('a reply finished after reviewFrom waits in Needs you until it is marked done', () => {
+  const p = prefs({ reviewFrom: 50 })
+  expect(cols(applyPrefs([s('a', 'done', { since: 100 })], p, 200).visible)).toEqual([['a', 'needs']])
+  expect(cols(applyPrefs([s('a', 'done', { since: 100 })], markDone(s('a', 'done'))(p, 150), 200).visible)).toEqual([['a', 'done']])
+  // Older replies, and every reply before the inbox started tracking, stay Done.
+  expect(cols(applyPrefs([s('a', 'done', { since: 40 })], p, 200).visible)).toEqual([['a', 'done']])
+  expect(cols(applyPrefs([s('a', 'done', { since: 100 })], DEFAULT_PREFS, 200).visible)).toEqual([['a', 'done']])
+})
+
+test('a new reply after marking done needs you again; working stays working', () => {
+  const p = prefs({ reviewFrom: 50, markedDone: { a: 150 } })
+  expect(cols(applyPrefs([s('a', 'working', { since: 160 })], p, 200).visible)).toEqual([['a', 'working']])
+  expect(cols(applyPrefs([s('a', 'done', { since: 170 })], p, 200).visible)).toEqual([['a', 'needs']])
+})
+
+test('marking a Needs you row done moves it to Done until its state changes', () => {
+  const p = prefs({ reviewFrom: 50, markedDone: { a: 150 } })
+  expect(cols(applyPrefs([s('a', 'needs', { since: 120, waitingFor: 'input needed' })], p, 200).visible)).toEqual([['a', 'done']])
+  expect(cols(applyPrefs([s('a', 'needs', { since: 180 })], p, 200).visible)).toEqual([['a', 'needs']])
+})
+
+test('the badge counts replies waiting for review', () => {
+  const p = prefs({ reviewFrom: 50 })
+  expect(needsCount([s('a', 'done', { since: 100 }), s('b', 'done', { since: 10 })], p, 200)).toBe(1)
 })
 
 test('a timed snooze hides the session until its time, then it is visible again', () => {
@@ -65,9 +96,12 @@ test('prunePrefs drops entries of sessions gone from the snapshot and ended snoo
     snoozed: { a: { until: 'change', column: 'needs' }, gone: { until: 9e15, column: 'needs' },
       ended: { until: 10, column: 'needs' }, moved: { until: 'change', column: 'needs' } },
     clearedDone: { a: 1, gone: 1 },
+    markedDone: { a: 1, gone: 1 },
+    reviewFrom: 3,
   })
   const out = prunePrefs(p, [s('a', 'needs'), s('ended', 'needs'), s('moved', 'working')], 20)
-  expect(out).toEqual(prefs({ notify: false, snoozed: { a: { until: 'change', column: 'needs' } }, clearedDone: { a: 1 } }))
+  expect(out).toEqual(prefs({ notify: false, snoozed: { a: { until: 'change', column: 'needs' } }, clearedDone: { a: 1 },
+    markedDone: { a: 1 }, reviewFrom: 3 }))
 })
 
 test('surfaceLabel names where it runs; background wins; unknown draws nothing', () => {

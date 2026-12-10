@@ -628,6 +628,19 @@ for (const surface of SURFACES) {
     await ui.unmount()
   })
 
+  test(`a reply finished since review began needs you, with its wrap-up, until Mark done (${surface})`, async ($, on) => {
+    boot(on, { ...snapshot, sessions: snapshot.sessions.map(s =>
+      s.id === 'done-1' ? { ...s, since: NOW, summary: 'Refactor merged.' } : s) })
+    mem.set('prefs', { reviewFrom: NOW - 1 })
+    const ui: any = await $.ui.mount(pane(surface, 'dock'))
+    expect((await ui.find({ key: 'tab-needs' }))?.text).toBe('3 Needs you')
+    expect(await ui.find({ text: 'Refactor merged.' })).toBeDefined()
+    await ui.press({ key: 'mark-done-done-1' })
+    expect(prefsIn().markedDone).toEqual({ 'done-1': NOW })
+    expect((await ui.find({ key: 'tab-needs' }))?.text).toBe('2 Needs you')
+    await ui.unmount()
+  })
+
   test(`Clear done hides the Done rows (${surface})`, async ($, on) => {
     boot(on)
     const ui: any = await $.ui.mount(pane(surface, 'dock'))
@@ -894,8 +907,11 @@ test('/inbox registers with a hint naming every argument, demo included', async 
 })
 
 test('in demo, the settings change this chat only and save nothing', async ($, on) => {
-  boot(on)
+  const clock = boot(on)
   await $.session.start({ cwd: '/Users/me/code/x', surface: 'desktop', isInteractive: true })
+  await clock.advance(1)
+  // Starting the chat saves when review began; the demo saves nothing after that.
+  const saved = JSON.stringify(mem.get('prefs'))
   await $.command.run({ command: 'inbox', args: 'demo' } as any)
   const ui: any = await $.ui.mount(pane('desktop', 'dock'))
   await ui.press({ key: 'toggle-settings' })
@@ -903,7 +919,7 @@ test('in demo, the settings change this chat only and save nothing', async ($, o
   await ui.press({ key: 'toggle-sort' })
   await ui.press({ key: 'toggle-notify' })
   await ui.press({ key: 'toggle-auto-open' })
-  expect(mem.has('prefs')).toBe(false)
+  expect(JSON.stringify(mem.get('prefs'))).toBe(saved)
   const labelOf = async (k: string) => (await ui.find({ key: k }))?.props.label
   // The demo shows its own choices…
   expect((await ui.find({ key: 'group-project' }))?.props.variant).toBe('secondary')
@@ -916,7 +932,7 @@ test('in demo, the settings change this chat only and save nothing', async ($, o
   expect(await labelOf('toggle-sort')).toBe('Sort by waiting time, off')
   expect(await labelOf('toggle-notify')).toBe('Notify when a session needs you, on')
   expect(await labelOf('toggle-auto-open')).toBe('Open in every chat, on')
-  expect(mem.has('prefs')).toBe(false)
+  expect(JSON.stringify(mem.get('prefs'))).toBe(saved)
   await ui.unmount()
 })
 
@@ -968,6 +984,14 @@ test('pressing the widget opens the full inbox', async ($, on) => {
   expect(opens.at(-1)?.placement).toBeUndefined()
   expect(opens.at(-1)?.id).toBe('agent-inbox')
   await ui.unmount()
+})
+
+test('a chat start begins review: replies already finished stay Done', async ($, on) => {
+  const clock = boot(on)
+  await $.session.start({ cwd: '/Users/me/code/x', surface: 'terminal', isInteractive: true })
+  await clock.advance(1)
+  expect(prefsIn().reviewFrom).toBe(NOW)
+  expect(statuses.at(-1)).toBe('2 need you')
 })
 
 test('the status badge says N need you, refreshes and clears at 0', async ($, on) => {
@@ -1051,7 +1075,8 @@ test('a prefs write prunes entries of sessions gone from the snapshot', async ($
   const ui: any = await $.ui.mount(pane('terminal', 'dock'))
   await ui.press({ key: 'toggle-settings' })
   await ui.press({ key: 'toggle-notify' })
-  expect(prefsIn()).toEqual({ notify: false, autoOpen: true, grouping: 'status', sortBy: 'deadline', snoozed: {}, clearedDone: { 'done-1': NOW } })
+  expect(prefsIn()).toEqual({ notify: false, autoOpen: true, grouping: 'status', sortBy: 'deadline', snoozed: {},
+    clearedDone: { 'done-1': NOW }, markedDone: {}, reviewFrom: NOW })
   await ui.unmount()
 })
 

@@ -4,10 +4,10 @@ export const LEASE_MS = 25_000
 export const REFRESH_ERROR = "Couldn't refresh sessions. Retrying."
 
 /**
- * The poller's code generation. Bump it when the leader's work changes (as when themes, then sidebar groups, arrived),
+ * The poller's code generation. Bump it when the leader's work changes (as when themes, sidebar groups, then review marks arrived),
  * so an open chat still running older code hands the lease to one that has reloaded.
  */
-export const LEASE_CODE = 6
+export const LEASE_CODE = 7
 
 export type Lease = { owner: string; until: number; code?: number }
 

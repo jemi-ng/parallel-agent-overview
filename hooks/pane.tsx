@@ -1,7 +1,7 @@
 import { projectFor } from './core/group'
 import type { On } from 'claude-code'
 import { openTarget } from './core/open'
-import { SNOOZE_2_H, SNOOZE_30_MIN, applyPrefs, needsCount, type Prefs } from './core/prefs'
+import { SNOOZE_2_H, SNOOZE_30_MIN, applyPrefs, markDone, needsCount, startReview, type Prefs } from './core/prefs'
 import type { BoardSession, Column, Snapshot } from './core/types'
 import { PANES_PREFIX, readPrefs, readSnapshot, readThemeState, updatePrefs, type ThemeState } from './store'
 import { localDay, normalizeThemeName, parseDeadline, dueDate, type ThemeDue, type ThemeEntry } from './core/themes'
@@ -60,9 +60,12 @@ async function refresh($: any, st: PaneState): Promise<void> {
   if (st.isDemo) return
   try {
     const snap = await readSnapshot($)
-    const prefs = await readPrefs($)
+    const now = Number(await $.clock.now())
+    let prefs = await readPrefs($)
+    // The first time: replies already finished count as done; from now on each new one needs you.
+    if (prefs.reviewFrom === undefined) prefs = await updatePrefs($, now, p => startReview(p, now))
     const themes = await readThemeState($)
-    const n = snap ? needsCount(snap.sessions, prefs, Number(await $.clock.now())) : 0
+    const n = snap ? needsCount(snap.sessions, prefs, now) : 0
     // Prefs and themes too: another pane's snooze, toggle or theme change redraws this one.
     const seen = snap ? JSON.stringify([snap.at, snap.error ?? '', snap.sessions.length, n, prefs, themes]) : 'none'
     if (seen === st.seen) return
@@ -304,7 +307,7 @@ async function boardData($: any, st: PaneState, now: number): Promise<BoardData>
       dues: { ...d.themes.dues, ...st.demoDues },
     }
     return { snapshot: d.snapshot, themes, groupNames: d.appGroups, sectionOf: d.sectionOf,
-      prefs: { ...(st.demoPrefs ?? prefs), snoozed: {}, clearedDone: {} } }
+      prefs: { ...(st.demoPrefs ?? prefs), snoozed: {}, clearedDone: {}, markedDone: {}, reviewFrom: undefined } }
   }
   const heldOf = await $.store.get(APP_SECTION_OF_KEY)
   return {
@@ -354,6 +357,7 @@ async function draw($: any, e: any, st: PaneState) {
     onStartPick: (s, kind) => startPick($, st, s.id, kind),
     onCancelPick: () => startPick($, st, null, 'theme'),
     onUnsnooze: s => isDemo ? demoNotice($) : changePrefs($, st, unsnooze(s)),
+    onMarkDone: s => isDemo ? demoNotice($) : changePrefs($, st, markDone(s)),
     themeOf: sectionOfSession,
     overriddenAppSection: s => {
       const app = sectionOf[s.id]

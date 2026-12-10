@@ -252,7 +252,7 @@ test('the leader prunes snoozes that ended and sessions that are gone', async ($
     gone: { until: 10_000_000, column: 'needs' } }, clearedDone: { gone: 5 } } })
   await $.session.start({ cwd: '/Users/me/code/x', surface: 'terminal', isInteractive: true })
   await clock.advance(15_000)
-  expect(get('prefs')).toEqual({ notify: true, autoOpen: true, grouping: 'project', sortBy: 'deadline', snoozed: {}, clearedDone: {} })
+  expect(get('prefs')).toEqual({ notify: true, autoOpen: true, grouping: 'project', sortBy: 'deadline', snoozed: {}, clearedDone: {}, markedDone: {}, reviewFrom: 10_000 })
 })
 
 test('the leader sorts unthemed sessions into themes after a good poll', async ($, on) => {

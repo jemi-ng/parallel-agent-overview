@@ -15,9 +15,13 @@ export type Prefs = {
   snoozed: Record<string, Snooze>
   /** When Clear done was pressed, per session id. */
   clearedDone: Record<string, number>
+  /** When you marked a session done, per session id: a reply finished after it needs you again. */
+  markedDone: Record<string, number>
+  /** When the inbox started asking you to mark replies done; replies before it count as done. Unset until then. */
+  reviewFrom?: number
 }
 
-export const DEFAULT_PREFS: Prefs = { notify: true, autoOpen: true, grouping: 'status', sortBy: 'deadline', snoozed: {}, clearedDone: {} }
+export const DEFAULT_PREFS: Prefs = { notify: true, autoOpen: true, grouping: 'status', sortBy: 'deadline', snoozed: {}, clearedDone: {}, markedDone: {} }
 
 export const SNOOZE_30_MIN = 30 * 60_000
 export const SNOOZE_2_H = 2 * 60 * 60_000
@@ -38,10 +42,8 @@ export function parsePrefs(v: unknown): Prefs {
       snoozed[id] = { until: z.until, column: z.column as Column }
     }
   }
-  const clearedDone: Prefs['clearedDone'] = {}
-  if (isObj(o.clearedDone)) {
-    for (const [id, t] of Object.entries(o.clearedDone)) if (typeof t === 'number') clearedDone[id] = t
-  }
+  const clearedDone = times(o.clearedDone)
+  const markedDone = times(o.markedDone)
   return {
     notify: o.notify !== false,
     autoOpen: o.autoOpen !== false,
@@ -49,7 +51,39 @@ export function parsePrefs(v: unknown): Prefs {
     sortBy: SORTS.includes(o.sortBy as SortBy) ? (o.sortBy as SortBy) : 'deadline',
     snoozed,
     clearedDone,
+    markedDone,
+    ...(typeof o.reviewFrom === 'number' ? { reviewFrom: o.reviewFrom } : {}),
   }
+}
+
+/** The numeric entries of a per-session time map. */
+function times(v: unknown): Record<string, number> {
+  const out: Record<string, number> = {}
+  if (isObj(v)) for (const [id, t] of Object.entries(v)) if (typeof t === 'number') out[id] = t
+  return out
+}
+
+/** Mark the session done now: it leaves Needs you until it changes state again. */
+export const markDone = (s: BoardSession) => (p: Prefs, now: number): Prefs =>
+  ({ ...p, markedDone: { ...p.markedDone, [s.id]: now } })
+
+/** Start asking for review from now, the first time; replies already finished count as done. */
+export const startReview = (p: Prefs, now: number): Prefs => p.reviewFrom === undefined ? { ...p, reviewFrom: now } : p
+
+/**
+ * Your view of each session's column: a reply finished since `reviewFrom` and not marked done needs you,
+ * and a Needs you row you marked done is Done until its state changes (a newer `since`).
+ */
+export function reviewColumns(sessions: BoardSession[], prefs: Prefs): BoardSession[] {
+  return sessions.map(s => {
+    const marked = prefs.markedDone[s.id]
+    const isMarked = marked !== undefined && s.since <= marked
+    if (s.column === 'needs' && isMarked) return { ...s, column: 'done' as const }
+    if (s.column === 'done' && !isMarked && prefs.reviewFrom !== undefined && s.since > prefs.reviewFrom) {
+      return { ...s, column: 'needs' as const }
+    }
+    return s
+  })
 }
 
 const isSnoozeOn = (z: Snooze | undefined, s: BoardSession, now: number): boolean =>
@@ -71,7 +105,7 @@ export function applyPrefs(
 ): { visible: BoardSession[]; snoozed: BoardSession[] } {
   const visible: BoardSession[] = []
   const snoozed: BoardSession[] = []
-  for (const s of sessions) {
+  for (const s of reviewColumns(sessions, prefs)) {
     if (isSnoozed(s, prefs, now)) snoozed.push(s)
     else if (!isCleared(s, prefs)) visible.push(s)
   }
@@ -80,19 +114,18 @@ export function applyPrefs(
 
 /** The badge's `N need you`: snoozed sessions don't count. */
 export const needsCount = (sessions: BoardSession[], prefs: Prefs, now: number): number =>
-  sessions.filter(s => s.column === 'needs' && !isSnoozed(s, prefs, now)).length
+  reviewColumns(sessions, prefs).filter(s => s.column === 'needs' && !isSnoozed(s, prefs, now)).length
 
 /** Drop entries of sessions gone from `sessions` and snoozes that ended, so a stale one never wakes again. */
 export function prunePrefs(prefs: Prefs, sessions: BoardSession[], now: number): Prefs {
-  const byId = new Map(sessions.map(s => [s.id, s]))
+  const byId = new Map(reviewColumns(sessions, prefs).map(s => [s.id, s]))
   const snoozed: Prefs['snoozed'] = {}
   for (const [id, z] of Object.entries(prefs.snoozed)) {
     const s = byId.get(id)
     if (s && isSnoozeOn(z, s, now)) snoozed[id] = z
   }
-  const clearedDone: Prefs['clearedDone'] = {}
-  for (const [id, t] of Object.entries(prefs.clearedDone)) if (byId.has(id)) clearedDone[id] = t
-  return { ...prefs, snoozed, clearedDone }
+  const kept = (m: Record<string, number>) => Object.fromEntries(Object.entries(m).filter(([id]) => byId.has(id)))
+  return { ...prefs, snoozed, clearedDone: kept(prefs.clearedDone), markedDone: kept(prefs.markedDone) }
 }
 
 /** Where the session runs, for line 2 of its row; null draws nothing. */

@@ -54,6 +54,8 @@ export type ViewCtx = {
   onOpen: (s: BoardSession) => void
   onSnooze: (s: BoardSession, until: SnoozeFor) => Promise<void> | void
   onUnsnooze: (s: BoardSession) => Promise<void> | void
+  /** Mark a Needs you session done: it moves to Done until it changes state again. */
+  onMarkDone: (s: BoardSession) => Promise<void> | void
   /** The session's theme, or undefined while it is not sorted yet. */
   themeOf: (s: BoardSession) => string | undefined
   /** Every theme in use, sorted by name. */
@@ -179,18 +181,25 @@ function gauge(c: ViewCtx, s: BoardSession, cols: number) {
   )
 }
 
-/** Line 2, by column: the quoted question in normal colour, the start of the first prompt, or the app's wrap-up line. */
+/**
+ * Line 2, by column: the quoted question in normal colour, the start of the first prompt, or the app's wrap-up line.
+ * A Needs you row with no question is a reply to look at: its wrap-up line, dim.
+ */
 function detail(c: ViewCtx, s: BoardSession) {
   const { Box, Text } = c.E
   const inset = insetOf(c)
   if (s.column === 'needs') {
     const question = waitingText(s)
-    if (!question) return null
-    return <Box paddingLeft={inset}><Text wrap="truncate-end">{question}</Text></Box>
+    if (question) return <Box paddingLeft={inset}><Text wrap="truncate-end">{question}</Text></Box>
   }
   const text = s.column === 'working' ? s.firstPrompt : s.summary
   if (!text) return null
   return <Box paddingLeft={inset}><Text dimColor wrap="truncate-end">{text}</Text></Box>
+}
+
+function markDoneButton(c: ViewCtx, s: BoardSession) {
+  const { Button } = c.E
+  return <Button key={`mark-done-${s.id}`} plain dimColor onPress={() => c.onMarkDone(s)}>Mark done</Button>
 }
 
 function snoozeSelect(c: ViewCtx, s: BoardSession) {
@@ -251,6 +260,7 @@ function hoverPickers(c: ViewCtx, s: BoardSession, isSnoozable: boolean, isTypin
   if (!isSnoozable && isTyping) return null
   return (
     <Box flexShrink={0} flexDirection="row" columnGap={1} display="none" hover={{ display: 'flex' }}>
+      {isSnoozable && markDoneButton(c, s)}
       {isSnoozable && <Button key={`pick-snooze-${s.id}`} plain dimColor onPress={() => c.onStartPick(s, 'snooze')}>Snooze</Button>}
       {!isTyping && <Button key={`pick-theme-${s.id}`} plain dimColor onPress={() => c.onStartPick(s, 'theme')}>Section</Button>}
     </Box>
@@ -308,6 +318,7 @@ export function row(c: ViewCtx, s: BoardSession, cols: number, o: RowOpts = {}) 
           </Box>
           {hasHover(c) && hoverPickers(c, s, isSnoozable, isTyping)}
         </Box>}
+        {isSnoozable && !hasHover(c) && line(c, markDoneButton(c, s))}
         {isSnoozable && !hasHover(c) && line(c, snoozeSelect(c, s))}
         {isTyping ? newThemeInput(c, s) : !hasHover(c) && line(c, themeSelect(c, s))}
         {o.isSnoozed && (

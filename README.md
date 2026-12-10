@@ -42,11 +42,13 @@ In the desktop app, where `/plugin` doesn't run: click **+** next to the prompt 
 
 Each row shows the session's name and how long it has been in its state. Under that: the section or folder, where it runs (desktop, terminal, VS Code, background) and any deadline. Then, by tab:
 
-- **Needs you:** what it's waiting on, such as `Allow npm test?` for a permission prompt, or the question Claude asked.
+- **Needs you:** what it's waiting on, such as `Allow npm test?` for a permission prompt, or the question Claude asked. A reply with no question shows its wrap-up line.
 - **Working:** the start of the first prompt.
 - **Done:** the desktop app's one-line wrap-up of what finished, when there is one.
 
-Hover a row to snooze it (`30 min`, `2 h`, `Until it changes`) or move it to another section.
+**Every reply waits for you.** When Claude finishes a reply, the session moves to Needs you and stays there until you hover it and press **Mark done**. Ask it something again and it goes to Working, then back to Needs you when Claude replies. Replies that finished before you first opened this version count as done.
+
+Hover a row to mark it done, snooze it (`30 min`, `2 h`, `Until it changes`) or move it to another section.
 
 ![The board: Needs you, Working and Done columns, rows grouped by section, with deadlines](docs/screenshots/board.png)
 
@@ -78,9 +80,9 @@ flowchart LR
 
 | Tab | When |
 |---|---|
-| Needs you | The record says it's waiting (a permission prompt or a question), or a background session is blocked. |
+| Needs you | The record says it's waiting (a permission prompt or a question), a background session is blocked, the desktop app says the latest reply asks you something, or a reply finished since you last marked the session done. |
 | Working | The record or the session list says it's busy. |
-| Done | It's idle after a finished turn. |
+| Done | It's idle and you marked it done after its last reply. |
 | Done, with `?` | It's idle and has no record, so the inbox can't tell finished from waiting. The `?` says why on hover in the app, and in a footer line in a terminal. |
 
 A desktop chat that isn't running stays on the list for 7 days, unless it's archived. It's in Needs you if the app marked it as needing action, else in Done, and never in Working.
@@ -136,6 +138,7 @@ Without rules, Haiku missed two ambiguous cases. It filed "How long do I boil an
 | **⋯** > **Notify when a session needs you** | On or off (on by default) |
 | **⋯** > **Open in every chat** | Open the widget when a chat starts (on by default) |
 | **⋯** > **Re-sort all sections** | Shown when grouping by Section: sort again every session you didn't place by hand |
+| Row hover: **Mark done** | Move a Needs you session to Done until it changes again, such as when Claude next replies |
 | Row hover: **Snooze** | Leave Needs you and the badge for 30 min, 2 h, or until it changes |
 | Row hover: **Section** | Move the session to a section, or back with **Follow app section** |
 | **Clear done** | Hide the finished sessions until they change again |
