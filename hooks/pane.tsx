@@ -1,4 +1,4 @@
-import { projectFor } from './core/group'
+import { dueOfFor, sectionOfSession } from './core/deadlines'
 import type { On } from 'claude-code'
 import { openTarget } from './core/open'
 import { SNOOZE_2_H, SNOOZE_30_MIN, applyPrefs, markDone, needsCount, startReview, type Prefs } from './core/prefs'
@@ -334,14 +334,10 @@ function demoNotice($: any): void {
 async function draw($: any, e: any, st: PaneState) {
   const now = Number(await $.clock.now())
   const { snapshot, themes, groupNames, sectionOf, prefs } = await boardData($, st, now)
-  // A fallback section is the session's folder: read the label as it is now, so a renamed one (a home folder) follows.
-  const sectionOfSession = (s: BoardSession) => {
-    const t = themes.themes[s.id]
-    return t?.source === 'fallback' ? snapshot.projects[s.id]?.label ?? projectFor(s.cwd, null).label : t?.theme
-  }
+  const sectionOfRow = (s: BoardSession) => sectionOfSession(s, themes, snapshot.projects)
   // The sections of listed sessions, plus hand-picked ones kept after their session ended.
   const themeNames = [...new Set([
-    ...snapshot.sessions.map(sectionOfSession).filter((t): t is string => !!t),
+    ...snapshot.sessions.map(sectionOfRow).filter((t): t is string => !!t),
     ...Object.values(themes.themes).filter(t => t.source === 'manual').map(t => t.theme),
     ...(Array.isArray(groupNames) ? groupNames.filter((g): g is string => typeof g === 'string' && g !== '') : []),
   ])]
@@ -358,14 +354,14 @@ async function draw($: any, e: any, st: PaneState) {
     isEmpty: snapshot.sessions.length === 0,
     isDemo,
     prefs,
-    dueOf: s => { const t = sectionOfSession(s); return t ? dueDate(themes.dues[t]) : undefined },
+    dueOf: dueOfFor(themes, snapshot.projects),
     onOpen: s => { if (isDemo) demoNotice($); else void openSession($, s) },
     onSnooze: (s, until) => { st.edit.picking = null; if (isDemo) { demoNotice($); $.ui.invalidate('ui.render'); return } return changePrefs($, st, snoozeTo(s, until)) },
     onStartPick: (s, kind) => startPick($, st, s.id, kind),
     onCancelPick: () => startPick($, st, null, 'theme'),
     onUnsnooze: s => isDemo ? demoNotice($) : changePrefs($, st, unsnooze(s)),
     onMarkDone: s => isDemo ? demoNotice($) : changePrefs($, st, markDone(s)),
-    themeOf: sectionOfSession,
+    themeOf: sectionOfRow,
     overriddenAppSection: s => {
       const app = sectionOf[s.id]
       return app && themes.themes[s.id]?.source !== 'group' ? app : undefined

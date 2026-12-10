@@ -1,5 +1,5 @@
 import { parsePrefs, prunePrefs, type Prefs } from './core/prefs'
-import { dueDate, parseThemeDue, parseThemeEntry, type ThemeDue, type ThemeEntry } from './core/themes'
+import { dueDate, parseThemeDue, parseThemeEntry, type ThemeState } from './core/themes'
 import type { SessionRecord, Snapshot } from './core/types'
 
 const PREFIX = 'rec:'
@@ -36,12 +36,7 @@ export async function readSnapshot($: any): Promise<Snapshot | null> {
 
 export const THEME_DUE_PREFIX = 'themeDue:'
 
-export type ThemeState = {
-  /** Each session's theme, by session id. */
-  themes: Record<string, ThemeEntry>
-  /** Each theme's deadline entry, by theme name. */
-  dues: Record<string, ThemeDue>
-}
+export type { ThemeState } from './core/themes'
 
 /** Every `theme:<sessionId>` and `themeDue:<theme>` entry, malformed ones skipped. */
 export async function readThemeState($: any): Promise<ThemeState> {

@@ -1,4 +1,4 @@
-import type { ThemeState } from '../store'
+import type { ThemeState } from './themes'
 import type { BoardSession, Snapshot } from './types'
 
 /** Everything the views draw, made up: for `/inbox demo` and the README screenshots. */

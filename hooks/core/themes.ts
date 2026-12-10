@@ -135,6 +135,13 @@ export type ThemeEntry = { theme: string; source: 'auto' | 'manual' | 'fallback'
 /** What `themeDue:<theme>` holds. A hand-set clear stays as `cleared` so an extracted date can't bring it back. */
 export type ThemeDue = { due: string; source: 'auto' | 'manual' } | { cleared: true; source: 'manual' }
 
+export type ThemeState = {
+  /** Each session's theme, by session id. */
+  themes: Record<string, ThemeEntry>
+  /** Each theme's deadline entry, by theme name. */
+  dues: Record<string, ThemeDue>
+}
+
 export const MAX_ATTEMPTS = 3
 const SOURCES = ['auto', 'manual', 'fallback', 'group']
 
