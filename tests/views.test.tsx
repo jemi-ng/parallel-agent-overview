@@ -458,6 +458,18 @@ for (const surface of SURFACES) {
     await ui.unmount()
   })
 
+  test(`a row drops its folder line when the section already names that folder (${surface})`, async ($, on) => {
+    boot(on)
+    mem.set('prefs', { grouping: 'theme' })
+    mem.set('theme:push-fix', { theme: 'Beta', source: 'manual' })
+    const ui: any = await $.ui.mount(pane(surface, 'dock'))
+    expect(await ui.find({ text: 'Fix the push hook' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^beta\/?$/ })).toBeUndefined()
+    // A folder that differs from its section still shows.
+    expect(await ui.find({ type: 'Text', text: /^alpha\/?$/ })).toBeDefined()
+    await ui.unmount()
+  })
+
   test(`widget: dot, need count and longest wait (${surface})`, async ($, on) => {
     boot(on)
     const ui: any = await $.ui.mount(pane(surface, 'widget'))

@@ -40,7 +40,7 @@ In the desktop app, where `/plugin` doesn't run: click **+** next to the prompt 
 - **The status line** shows `N need you` while anything is waiting.
 - **Click a session's name** to jump to it. Desktop sessions switch the app's main window to that chat. Terminal and background sessions can't be switched to, so the inbox copies `claude --resume <id>` and shows `Copied resume command`.
 
-Each row shows the session's name and how long it has been in its state. Under that: the folder behind a small folder icon in the row icon's colour (a trailing `/` on the terminal), where it runs (desktop, terminal, VS Code, background) and any deadline. Then, by tab:
+Each row shows the session's name and how long it has been in its state. Under that: the folder behind a small folder icon in the row icon's colour (a trailing `/` on the terminal; left out when its header already names it), where it runs (desktop, terminal, VS Code, background) and any deadline. Then, by tab:
 
 - **Needs you:** what it's waiting on, such as `Allow npm test?` for a permission prompt, or the question Claude asked. A reply with no question shows its wrap-up line.
 - **Working:** the start of the first prompt.

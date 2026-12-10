@@ -376,6 +376,9 @@ function sectionHeader(c: ViewCtx, foldKey: string, label: string, count: number
   )
 }
 
+/** Folder and section names that say the same thing: `photo-app` and `Photo app`. */
+const sameName = (a: string, b: string): boolean => a.toLowerCase().replace(/[^a-z0-9]/g, '') === b.toLowerCase().replace(/[^a-z0-9]/g, '')
+
 /** Set deadline, or Clear deadline when one is set: revealed on hover where there is hover. */
 function deadlineButton(c: ViewCtx, theme: string, scope: string, due: string | undefined) {
   const { Box, Button } = c.E
@@ -493,7 +496,9 @@ export function groupedRows(c: ViewCtx, pool: BoardSession[], column: Column, co
     return (
       <Box flexDirection="column">
         {by === 'theme' ? themeHeader(c, g.key, g.label, scope, rows.length) : sectionHeader(c, foldKey, g.label, rows.length)}
-        {!c.isFolded(foldKey) && rows.map(s => row(c, s, cols, by === 'theme' ? { isDueShown: false } : { isProjectShown: false }))}
+        {!c.isFolded(foldKey) && rows.map(s => row(c, s, cols, by === 'theme'
+          ? { isDueShown: false, isProjectShown: !sameName(projectOf(c, s).label, g.label) }
+          : { isProjectShown: false }))}
       </Box>
     )
   })
