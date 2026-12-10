@@ -32,3 +32,9 @@ export function surfaceSvg(kind: keyof typeof SURFACE_SHAPES, hex: string): stri
   return `<svg ${NS} viewBox="0 0 14 14" width="14" height="14" fill="none" stroke="${hex}"`
     + ` stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round">${SURFACE_SHAPES[kind]}</svg>`
 }
+
+/** A 14x14 outline folder in the project's tint, leading the folder line. */
+export function folderSvg(hex: string): string {
+  return `<svg ${NS} viewBox="0 0 14 14" width="14" height="14" fill="none" stroke="${hex}"`
+    + ' stroke-width="1.2" stroke-linejoin="round"><path d="M1.5 3.5a1 1 0 0 1 1-1h3l1.5 1.5h4.5a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1z"/></svg>'
+}

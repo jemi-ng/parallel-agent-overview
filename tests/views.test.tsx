@@ -252,6 +252,27 @@ for (const surface of SURFACES) {
     await ui.unmount()
   })
 
+  test(`the folder line leads with a folder in the row icon's tint (${surface})`, async ($, on) => {
+    boot(on)
+    const ui: any = await $.ui.mount(pane(surface, 'dock'))
+    if (surface === 'desktop') {
+      const drawn = await ui.drawn()
+      const line = parentOf(drawn, 'beta')
+      const folder = line?.children?.find((x: any) => x?.type === 'Svg')
+      expect(folder?.props.alt).toBe('Folder')
+      // Same project, same tint: the folder's colour is one of the row icons' colours, never the No folder grey.
+      const hexOf = (src: any) => /#[0-9a-f]{6}/i.exec(String(src))?.[0]
+      const iconHexes = (await svgsAlt(ui, 'desktop')).map((x: any) => hexOf(x.props.source))
+      expect(iconHexes).toContain(hexOf(folder?.props.source))
+      expect(hexOf(folder?.props.source)).not.toBe('#8a8a8a')
+      expect(await ui.find({ type: 'Text', text: 'beta/' })).toBeUndefined()
+    } else {
+      // No icons on the terminal: a trailing slash says it's a folder.
+      expect((await ui.find({ type: 'Text', text: 'beta/' }))?.props.dimColor).toBe(true)
+    }
+    await ui.unmount()
+  })
+
   test(`Working rows show the first prompt; Done rows the wrap-up line (${surface})`, async ($, on) => {
     boot(on)
     const ui: any = await $.ui.mount(pane(surface, 'dock'))
@@ -373,7 +394,7 @@ for (const surface of SURFACES) {
     expect(heads).toEqual(['2 Needs you', '2 Working', '5 Done'])
     expect(await ui.find({ text: 'Bump deps' })).toBeDefined()
     expect(await ui.find({ text: 'Fix the push hook' })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: /^(alpha|beta|gamma)$/ })).toBeDefined() // line 2 names the project
+    expect(await ui.find({ type: 'Text', text: /^(alpha|beta|gamma)\/?$/ })).toBeDefined() // line 3 names the folder (a trailing / on the terminal)
     expect(await ui.find({ key: 'tab-needs' })).toBeUndefined()
     await ui.unmount()
   })

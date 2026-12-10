@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { dotSvg, ringSvg, surfaceSvg, TONE_HEX } from '../hooks/views/icons'
+import { dotSvg, folderSvg, ringSvg, surfaceSvg, TONE_HEX } from '../hooks/views/icons'
 
 test('ringSvg draws an arc in proportion', () => {
   const svg = ringSvg(0.5, '#dc2626')
@@ -20,4 +20,11 @@ test('surfaceSvg differs per kind', () => {
 test('dotSvg contains its hex; tones are fixed', () => {
   expect(dotSvg('#d97706')).toContain('#d97706')
   expect(TONE_HEX).toEqual({ warning: '#d97706', error: '#dc2626' })
+})
+
+test('folderSvg is a 14px outline in its hex, unlike the surface icons', () => {
+  const svg = folderSvg('#ec4899')
+  expect(svg).toContain('#ec4899')
+  expect(svg).toContain('width="14"')
+  for (const k of ['desktop', 'terminal', 'VS Code', 'background'] as const) expect(svg).not.toBe(surfaceSvg(k, '#ec4899'))
 })

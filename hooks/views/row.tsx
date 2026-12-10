@@ -3,7 +3,7 @@ import { groupSessions, projectFor, sortRows } from '../core/group'
 import { surfaceLabel, type Prefs } from '../core/prefs'
 import type { BoardSession, Column, Snapshot } from '../core/types'
 import { localDay, monthGrid, shiftMonth } from '../core/themes'
-import { dotSvg, ringSvg, surfaceSvg, TONE_HEX } from './icons'
+import { dotSvg, folderSvg, ringSvg, surfaceSvg, TONE_HEX } from './icons'
 
 /** How far a desktop draws a plain Button's text in from its edge, in cells: its native button's padding. */
 export const BUTTON_INSET = 0.5
@@ -152,15 +152,31 @@ function rowDot(c: ViewCtx, s: BoardSession) {
   return <Box width={DOT_WIDTH} height={1} flexShrink={0} alignItems="center" justifyContent="center">{dot}</Box>
 }
 
+/** The session's project tint: stable per folder, grey for No folder. */
+function tintOf(c: ViewCtx, s: BoardSession): string {
+  const p = projectOf(c, s)
+  return (p.key === 'none' ? NEUTRAL_TILE : TILE_TINTS[hash(p.key) % TILE_TINTS.length]!).hex
+}
+
 /** The icon cell: where the session runs, tinted per project (grey for No folder); the terminal leaves it empty. */
 function rowIcon(c: ViewCtx, s: BoardSession) {
   const { Box, Svg } = c.E
   const where = surfaceLabel(s)
-  const p = projectOf(c, s)
-  const tint = p.key === 'none' ? NEUTRAL_TILE : TILE_TINTS[hash(p.key) % TILE_TINTS.length]!
   return (
     <Box width={ICON_WIDTH} height={1} flexShrink={0} alignItems="center" justifyContent="center">
-      {hasSvg(c) && where && <Svg source={surfaceSvg(where, tint.hex)} width={14} height={14} alt={where} />}
+      {hasSvg(c) && where && <Svg source={surfaceSvg(where, tintOf(c, s))} width={14} height={14} alt={where} />}
+    </Box>
+  )
+}
+
+/** The folder on line 3: a folder in the row icon's tint, then the name; the terminal marks it with a trailing slash. */
+function folderLabel(c: ViewCtx, s: BoardSession, project: string) {
+  const { Box, Text, Svg } = c.E
+  if (!hasSvg(c)) return <Text dimColor wrap="truncate-end">{`${project}/`}</Text>
+  return (
+    <Box flexDirection="row" columnGap={1} alignItems="center" flexShrink={1} minWidth={0}>
+      <Svg source={folderSvg(tintOf(c, s))} width={14} height={14} alt="Folder" />
+      <Text dimColor wrap="truncate-end">{project}</Text>
     </Box>
   )
 }
@@ -310,7 +326,7 @@ export function row(c: ViewCtx, s: BoardSession, cols: number, o: RowOpts = {}) 
         {detail(c, s)}
         {(project || where || due || hasHover(c)) && <Box flexDirection="row" columnGap={1}>
           <Box flexDirection="row" columnGap={2} paddingLeft={inset} flexGrow={1} width={0}>
-            {project && <Text dimColor wrap="truncate-end">{project}</Text>}
+            {project && folderLabel(c, s, project)}
             {where && <Text dimColor wrap="truncate-end">{where}</Text>}
             {due && (due.isSoon
               ? <Text color="error" wrap="truncate-end">{due.text}</Text>
