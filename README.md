@@ -85,6 +85,8 @@ flowchart LR
 | Done | It's idle and you marked it done after its last reply. |
 | Done, with `?` | It's idle and has no record, so the inbox can't tell finished from waiting. The `?` says why on hover in the app, and in a footer line in a terminal. |
 
+**Status file.** After each poll the leader also writes `~/.claude/agent-inbox/status.json`, so apps outside Claude can show what waits without opening a chat. The [Claude Usage Bar](https://github.com/jemi-ng/claude-usage-bar) menu bar app reads it. The file holds the Needs you list in the inbox's order (with each session's question and how to open it), the Working list and the Done count. It leaves out snoozed and cleared sessions, the same as the inbox. It's rewritten when something changes, and otherwise about every 30 seconds, and `at` says when. The file is only written while a Claude Code session is running, so an `at` older than a minute means the inbox isn't updating.
+
 A desktop chat that isn't running stays on the list for 7 days, unless it's archived. It's in Needs you if the app marked it as needing action, else in Done, and never in Working.
 
 The decision logic is pure TypeScript in [`hooks/core/`](hooks/core), unit-tested against fixtures. The hooks around it only read and write.

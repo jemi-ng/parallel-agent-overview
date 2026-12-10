@@ -9,6 +9,10 @@ const mem = new Map<string, { value: unknown; version: number }>()
 let ver = 0
 let runs: { stdout: string; exitCode: number } | 'throw' = { stdout: JSON.stringify(agents), exitCode: 0 }
 const toasts: string[] = []
+/** What the leader wrote and renamed, by path; `failWrites` makes every status write reject. */
+const files = new Map<string, string>()
+const renames: [string, string][] = []
+let failWrites = false
 const prompts: string[] = []
 
 /** In-memory versioned store, process and toast hooks beneath the plugin. */
@@ -34,6 +38,21 @@ function boot(on: any, now = 1000, sessionId = 'me') {
   on('session.id', () => ({ value: sessionId }))
   on('session.start', (_$: any, e: any) => ({ cwd: e.cwd }))
   on('ui.toast', (_$: any, e: any) => { toasts.push(e.text); return { value: undefined } })
+  files.clear(); renames.length = 0; failWrites = false
+  // Status writes never reach the disk, whatever HOME is.
+  on('fs.write', (_$: any, e: any, next: any) => {
+    if (!e.path.includes('/.claude/agent-inbox/')) return next(e)
+    if (failWrites) throw new Error('EACCES')
+    files.set(e.path, e.text)
+    return { value: undefined }
+  })
+  on('fs.rename', (_$: any, e: any, next: any) => {
+    if (!e.from.includes('/.claude/agent-inbox/')) return next(e)
+    const text = files.get(e.from)
+    if (text === undefined) throw new Error('ENOENT')
+    files.delete(e.from); files.set(e.to, text); renames.push([e.from, e.to])
+    return { value: undefined }
+  })
   prompts.length = 0
   on('model.complete', (_$: any, e: any) => {
     prompts.push(e.prompt)
@@ -299,4 +318,57 @@ test('sections are kept while the app history cannot be read', async ($, on) => 
   await clock.advance(15_000)
   appFs.exists = old
   expect(get('theme:gone-auto')).toEqual({ theme: 'Old', source: 'auto' })
+})
+
+const STATUS = '/Users/me/.claude/agent-inbox/status.json'
+const homeIsMe = (on: any) => on('env.get', (_$: any, e: any, next: any) => (e.name === 'HOME' ? { value: '/Users/me' } : next(e)))
+const status = () => JSON.parse(files.get(STATUS) ?? 'null')
+
+test('the leader writes the status file in one step when it starts polling', async ($, on) => {
+  const clock = boot(on, 10_000)
+  homeIsMe(on)
+  await $.session.start({ cwd: '/Users/me/code/x', surface: 'terminal', isInteractive: true })
+  await clock.advance(0)
+  expect(status()).toMatchObject({ version: 1, at: 10_000 })
+  expect(renames).toEqual([[`${STATUS}.tmp`, STATUS]])
+  expect([...files.keys()]).toEqual([STATUS])
+})
+
+test('the leader rewrites the status file on change, else on the 20 s heartbeat', async ($, on) => {
+  const clock = boot(on, 10_000)
+  homeIsMe(on)
+  await $.session.start({ cwd: '/Users/me/code/x', surface: 'terminal', isInteractive: true })
+  await clock.advance(15_000) // polls at 10 s (written) and 25 s (same, 15 s < 20 s)
+  expect(status().at).toBe(10_000)
+  expect(renames.length).toBe(1)
+  await clock.advance(15_000) // 40 s: 30 s since the write, heartbeat
+  expect(status().at).toBe(40_000)
+  expect(renames.length).toBe(2)
+  await waitingSession(on)
+  await clock.advance(15_000) // 55 s: changed, written though only 15 s passed
+  expect(renames.length).toBe(3)
+  expect(status().needs.map((n: any) => n.detail)).toContain('"Which one?"')
+})
+
+test('a failing status write never stops polling', async ($, on) => {
+  const clock = boot(on, 10_000)
+  homeIsMe(on)
+  failWrites = true
+  await $.session.start({ cwd: '/Users/me/code/x', surface: 'terminal', isInteractive: true })
+  await clock.advance(15_000)
+  const at = (get('snapshot') as Snapshot).at
+  await waitingSession(on)
+  await clock.advance(15_000)
+  expect((get('snapshot') as Snapshot).at).toBeGreaterThan(at)
+  expect(toasts).toEqual(['beta refactor needs you: "Which one?"'])
+  expect(files.size).toBe(0)
+})
+
+test('a session that does not lead writes no status file', async ($, on) => {
+  const clock = boot(on, 10_000)
+  homeIsMe(on)
+  mem.set('lease', { version: 1, value: { owner: 'someone-else', until: 1_000_000, code: LEASE_CODE } })
+  await $.session.start({ cwd: '/Users/me/code/x', surface: 'terminal', isInteractive: true })
+  await clock.advance(60_000)
+  expect(files.size).toBe(0)
 })

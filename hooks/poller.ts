@@ -9,6 +9,7 @@ import type { Snapshot } from './core/types'
 import { isSnoozed } from './core/prefs'
 import { classifyPending } from './themes'
 import { localDay } from './core/themes'
+import { writeStatus, type StatusWrite } from './status-file'
 import { LEASE_KEY, PANES_PREFIX, SNAPSHOT_KEY, THEME_PREFIX, readPrefs, readRecords, readSnapshot, readThemeState, recKey, updatePrefs } from './store'
 
 /** Kept in one place: PATH inside the desktop app may differ from a terminal's. */
@@ -104,7 +105,7 @@ async function notify($: any, prev: Snapshot | null, next: Snapshot, now: number
   }
 }
 
-type Loop = { leading: boolean; lastPoll: number; busy: boolean; isClassifying: boolean }
+type Loop = { leading: boolean; lastPoll: number; busy: boolean; isClassifying: boolean; status: StatusWrite }
 
 /** Sort new sessions into themes beside the poll loop, one run at a time, so slow model calls never hold up polling. */
 async function classify($: any, st: Loop, snapshot: Snapshot, now: number): Promise<void> {
@@ -131,6 +132,8 @@ async function tick($: any, st: Loop): Promise<void> {
     st.lastPoll = now
     const prev = await readSnapshot($)
     const next = await pollOnce($, now)
+    // On a failed poll the snapshot keeps the last sessions, so the file still says what they were.
+    try { await writeStatus($, next, now, st.status) } catch { /* the next poll writes again */ }
     if (!next.error) {
       await notify($, prev, next, now)
       await prune($, next, now)
@@ -147,7 +150,7 @@ async function begin($: any, st: Loop): Promise<void> {
 
 /** Every session runs this; one wins the lease and polls, publishes and notifies for the machine. */
 export function registerPoller(on: On): void {
-  const st: Loop = { leading: false, lastPoll: -Infinity, busy: false, isClassifying: false }
+  const st: Loop = { leading: false, lastPoll: -Infinity, busy: false, isClassifying: false, status: { body: null, at: 0 } }
   let started = false
 
   // The reporter owns the bare `session.start` hook; a catch-all matcher lets this one coexist.
