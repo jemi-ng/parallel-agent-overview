@@ -12,7 +12,8 @@ test('parses the scrubbed fixture', () => {
   expect(parseAppSession(appSession)).toEqual({
     localId: 'local_4b1e7c92-3a58-4d06-9f1b-62c8e05a7d13', cliSessionId: CLI, title: 'Beta refactor plan',
     cwd: '/Users/me/code/beta', lastActivityAt: 1_790_000_000_000, lastTurnEdgeAt: 1_789_999_000_000,
-    isArchived: false, needsAction: true, summary: 'Drafted a migration plan and listed the open questions.',
+    isArchived: false, needsAction: true, ask: 'Pick a migration order',
+    summary: 'Drafted a migration plan and listed the open questions.',
   })
 })
 
@@ -45,6 +46,19 @@ test('needsAction comes from needs_action or an interrupted question; timestamps
   expect(iso?.lastTurnEdgeAt).toBeUndefined()
 })
 
+test('ask is the current question: set only when the summary covers the latest reply and no turn is open', () => {
+  const ask = (over: Record<string, unknown>) => parseAppSession({ ...appSession, ...over })?.ask
+  const summary = appSession.postTurnSummary
+  expect(ask({})).toBe('Pick a migration order')
+  expect(ask({ lastAssistantUuid: 'newer-reply' })).toBeUndefined()
+  expect(ask({ postTurnSummary: { ...summary, summarizes_uuid: undefined } })).toBeUndefined()
+  expect(ask({ turnOpenAt: 1_790_000_000_500 })).toBeUndefined()
+  expect(ask({ turnOpenAt: null })).toBe('Pick a migration order')
+  expect(ask({ postTurnSummary: { ...summary, needs_action: '  ' } })).toBeUndefined()
+  expect(ask({ postTurnSummary: { ...summary, needs_action: 'x'.repeat(250) } })?.length).toBe(200)
+  expect(parseAppSession({ ...appSession, lastAssistantUuid: 'newer-reply' })).not.toHaveProperty('ask')
+})
+
 const board = (over: Partial<BoardSession> = {}): BoardSession =>
   ({ id: CLI, name: 'beta refactor', cwd: '/Users/me/code/beta', kind: 'interactive', surface: null,
      column: 'working', isUnknown: false, since: 5, ...over })
@@ -55,6 +69,30 @@ const app = (over: Partial<AppSession> = {}): AppSession =>
 test('a running session gains localId and title but keeps its live column', () => {
   const [s] = mergeAppSessions([board()], [app({ needsAction: true })], NOW)
   expect(s).toMatchObject({ localId: 'local_x1', name: 'Beta refactor plan', surface: 'desktop', column: 'working' })
+})
+
+test('an idle running session moves to Needs you when the app says its last reply asks something', () => {
+  const [s] = mergeAppSessions([board({ column: 'done', isUnknown: true })], [app({ needsAction: true, ask: 'Fix the edge first?' })], NOW)
+  expect(s).toMatchObject({ column: 'needs', isUnknown: false, waitingFor: 'input needed', waitingDetail: 'Fix the edge first?' })
+})
+
+test('the app ask never overrides a busy session or a live waiting reason', () => {
+  const [busy] = mergeAppSessions([board({ column: 'working' })], [app({ ask: 'Q?' })], NOW)
+  expect(busy).toMatchObject({ column: 'working' })
+  expect(busy).not.toHaveProperty('waitingFor')
+  const live = board({ column: 'needs', waitingFor: 'permission prompt', waitingDetail: 'Bash: npm test' })
+  const [waiting] = mergeAppSessions([live], [app({ ask: 'Q?' })], NOW)
+  expect(waiting).toMatchObject({ waitingFor: 'permission prompt', waitingDetail: 'Bash: npm test' })
+})
+
+test('an idle running session without a current ask stays Done', () => {
+  const [s] = mergeAppSessions([board({ column: 'done' })], [app({ needsAction: true })], NOW)
+  expect(s?.column).toBe('done')
+})
+
+test('a not-running session that asks shows its question', () => {
+  const [s] = mergeAppSessions([], [app({ needsAction: true, ask: 'Lock the script?' })], NOW)
+  expect(s).toMatchObject({ column: 'needs', waitingFor: 'input needed', waitingDetail: 'Lock the script?' })
 })
 
 test('a known surface is kept; an empty title keeps the live name', () => {

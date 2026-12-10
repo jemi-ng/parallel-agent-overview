@@ -10,6 +10,11 @@ export type AppSession = {
   lastTurnEdgeAt?: number
   isArchived: boolean
   needsAction: boolean
+  /**
+   * The question the latest reply asks you (`postTurnSummary.needs_action`), ≤ 200 chars. Set only when that summary
+   * covers the latest reply (`summarizes_uuid` = `lastAssistantUuid`) and no turn is open, so an answered ask never returns.
+   */
+  ask?: string
   /** The app's one-line wrap-up of the last turn (`turnWrapUp.description`), ≤ 200 chars. */
   summary?: string
 }
@@ -38,6 +43,10 @@ export function parseAppSession(json: unknown): AppSession | null {
   const action = summary && typeof summary === 'object' ? (summary as Record<string, unknown>).needs_action : undefined
   const needsAction = (typeof action === 'string' && action !== '')
     || (o.interruptedAwaitingPerson !== null && o.interruptedAwaitingPerson !== undefined)
+  const latest = summary && typeof summary === 'object' ? (summary as Record<string, unknown>).summarizes_uuid : undefined
+  const isCurrent = typeof latest === 'string' && latest !== '' && latest === o.lastAssistantUuid
+    && (o.turnOpenAt === null || o.turnOpenAt === undefined)
+  const ask = isCurrent && typeof action === 'string' ? [...action.trim()].slice(0, SUMMARY_MAX).join('') : ''
   const edge = toMs(o.lastTurnEdgeAt)
   const wrap = o.turnWrapUp && typeof o.turnWrapUp === 'object' ? (o.turnWrapUp as Record<string, unknown>).description : undefined
   const wrapUp = typeof wrap === 'string' ? [...wrap.trim()].slice(0, SUMMARY_MAX).join('') : ''
@@ -50,11 +59,18 @@ export function parseAppSession(json: unknown): AppSession | null {
     ...(edge !== undefined ? { lastTurnEdgeAt: edge } : {}),
     isArchived: o.isArchived === true,
     needsAction,
+    ...(ask !== '' ? { ask } : {}),
     ...(wrapUp !== '' ? { summary: wrapUp } : {}),
   }
 }
 
-/** Running sessions gain `localId` and the app title; recent app-only sessions are added as Needs you or Done. Live data keeps its column. */
+/** Waiting on your answer to the app's current ask. */
+const asking = (ask: string) => ({ waitingFor: 'input needed', waitingDetail: ask })
+
+/**
+ * Running sessions gain `localId` and the app title; recent app-only sessions are added as Needs you or Done.
+ * Live data keeps its column, except that an idle session whose latest reply asks you something moves to Needs you.
+ */
 export function mergeAppSessions(board: BoardSession[], app: AppSession[], now: number): BoardSession[] {
   const byCli = new Map(app.map(a => [a.cliSessionId, a]))
   const onBoard = new Set(board.map(s => s.id))
@@ -67,6 +83,7 @@ export function mergeAppSessions(board: BoardSession[], app: AppSession[], now: 
       ...(a.title !== '' ? { name: a.title } : {}),
       ...(s.surface === null ? { surface: 'desktop' as const } : {}),
       ...(a.summary !== undefined ? { summary: a.summary } : {}),
+      ...(s.column === 'done' && a.ask !== undefined ? { column: 'needs' as const, isUnknown: false, ...asking(a.ask) } : {}),
     }
   })
   for (const a of app) {
@@ -82,6 +99,7 @@ export function mergeAppSessions(board: BoardSession[], app: AppSession[], now: 
       column: a.needsAction ? 'needs' : 'done',
       isUnknown: false,
       since: a.lastTurnEdgeAt ?? a.lastActivityAt,
+      ...(a.needsAction && a.ask !== undefined ? asking(a.ask) : {}),
       ...(a.summary !== undefined ? { summary: a.summary } : {}),
     })
   }

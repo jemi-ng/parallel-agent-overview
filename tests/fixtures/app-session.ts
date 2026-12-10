@@ -7,7 +7,8 @@ export const appSession = {
   lastTurnEdgeAt: 1_789_999_000_000,
   isArchived: false,
   title: 'Beta refactor plan',
-  postTurnSummary: { status_category: 'needs_input', needs_action: 'Pick a migration order' },
+  lastAssistantUuid: 'a1b2c3d4-0000-4000-8000-000000000001',
+  postTurnSummary: { status_category: 'needs_input', needs_action: 'Pick a migration order', summarizes_uuid: 'a1b2c3d4-0000-4000-8000-000000000001' },
   interruptedAwaitingPerson: null,
   turnWrapUp: { description: 'Drafted a migration plan and listed the open questions.' },
 }
