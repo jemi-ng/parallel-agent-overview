@@ -10,14 +10,6 @@ export function stateLabel(s: BoardSession, now: number): string {
   return `finished ${span} ago`
 }
 
-/** A row's age at a glance: `1m` under a minute, then `12m`, `2h`, `2d`, each rounded down. */
-export function shortAge(since: number, now: number): string {
-  const mins = Math.max(1, Math.floor((now - since) / 60_000))
-  if (mins < 60) return `${mins}m`
-  const hours = Math.floor(mins / 60)
-  return hours < 24 ? `${hours}h` : `${Math.floor(hours / 24)}d`
-}
-
 const minutesSince = (since: number, now: number) => Math.max(0, Math.floor((now - since) / 60_000))
 
 /** A row's age: `25 min`, `2 h`, `3 d` (each rounded down, never under 1 min); Done adds ` ago`. */

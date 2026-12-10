@@ -92,6 +92,25 @@ function byKey(tree: any, key: string): any {
   return undefined
 }
 
+/** Svgs drawn whose alt starts with `prefix`. */
+const svgsAlt = async (ui: any, prefix: string): Promise<any[]> =>
+  (await ui.findAll({ type: 'Svg' })).filter((x: any) => String(x.props.alt).startsWith(prefix))
+
+/** The drawn node whose direct child is a Text reading `text`. */
+const parentOf = (t: any, text: string): any => {
+  for (const k of t?.children ?? []) {
+    if (k?.type === 'Text' && (k.children ?? []).join('') === text) return t
+    const hit = parentOf(k, text)
+    if (hit) return hit
+  }
+}
+
+/** Section labels: each Text right after a `▾ ` Text, kept when it matches `re`. */
+const sectionLabels = async (ui: any, re: RegExp): Promise<string[]> => {
+  const all: string[] = (await ui.findAll({ type: 'Text' })).map((x: any) => x.text as string)
+  return all.filter((t, i) => i > 0 && all[i - 1] === '▾ ' && re.test(t))
+}
+
 const MIN = 60_000
 const prefsIn = () => mem.get('prefs') as any
 
@@ -152,46 +171,77 @@ for (const surface of SURFACES) {
     await ui.unmount()
   })
 
-  test(`a row: project tile, name, short age, dim line 2, quoted question (${surface})`, async ($, on) => {
+  test(`a row: dot, icon, name, question in normal colour, amber wait (${surface})`, async ($, on) => {
     boot(on)
     const ui: any = await $.ui.mount(pane(surface, 'dock'))
     expect((await ui.find({ key: 'open-push-fix' }))?.text).toBe('Fix the push hook')
-    expect(await ui.find({ type: 'Text', text: '12m' })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: '3m' })).toBeDefined()
-    // A string query matches part of the text; anchor the one-letter tiles.
-    expect((await ui.findAll({ type: 'Text', text: /^[A-Z]$/ })).map((x: any) => x.text)).toEqual(['F', 'P'])
+    expect((await ui.find({ type: 'Text', text: 'Fix the push hook' }))?.props.weight).toBe('semibold')
+    expect((await ui.find({ type: 'Text', text: '12 min' }))?.props.color).toBe('warning')
+    expect((await ui.find({ type: 'Text', text: '3 min' }))?.props.color).toBe('warning')
+    expect(await ui.find({ type: 'Text', text: '12m' })).toBeUndefined()
+    // A string query matches part of the text; anchor the old one-letter tiles.
+    expect(await ui.findAll({ type: 'Text', text: /^[A-Z]$/ })).toEqual([])
     expect((await ui.find({ type: 'Text', text: 'beta' }))?.props.dimColor).toBe(true)
-    expect((await ui.findAll({ type: 'Text', text: 'desktop' })).length).toBe(2)
     const q = await ui.find({ type: 'Text', text: 'Allow git push?' })
-    expect(q?.props.color).toBe('warning')
+    expect(q).toBeDefined()
+    expect(q?.props.color).toBeUndefined()
+    expect(q?.props.dimColor).toBeFalsy()
     expect(await ui.find({ type: 'Text', text: '"Which database should I use?"' })).toBeDefined()
     expect(await ui.find({ text: /waiting \d|running \d|finished \d|·/ })).toBeUndefined()
-    // The tile's tint is stable per project, and differs between alpha and beta here.
-    const drawn = await ui.drawn()
-    const tint = (id: string) => byKey(drawn, `tile-${id}`)?.props.backgroundColor
     if (surface === 'desktop') {
-      expect(tint('push-fix')).toBeDefined()
-      expect(tint('push-fix')).not.toBe(tint('db-pick'))
+      expect((await svgsAlt(ui, 'Needs you')).length).toBe(2)
+      expect(await ui.find({ type: 'Text', text: '●' })).toBeUndefined()
+      // Where it runs is the icon, not a word; its tint is stable per project, and differs between alpha and beta.
+      expect(await ui.find({ type: 'Text', text: 'desktop' })).toBeUndefined()
+      const icons = (await svgsAlt(ui, 'desktop')).map((x: any) => x.props.source)
+      expect(icons.length).toBe(2)
+      expect(icons[0]).not.toBe(icons[1])
+    } else {
+      expect(await ui.find({ type: 'Svg' })).toBeUndefined()
+      // The tab's dim pulse is a `●` too; the rows' dots are amber.
+      const dots = (await ui.findAll({ type: 'Text', text: '●' })).filter((x: any) => x.props.color === 'warning')
+      expect(dots.length).toBe(2)
+      expect((await ui.findAll({ type: 'Text', text: 'desktop' })).length).toBe(2)
     }
-    // A fixed small square that does not stretch to the row's height.
-    const t = byKey(drawn, 'tile-push-fix')
-    expect(t?.props.alignSelf).toBe('flex-start')
-    expect(t?.props.height).toBe(1)
     await ui.unmount()
   })
 
-  test(`a No folder session: neutral tile, name initial, no project label on line 2 (${surface})`, async ($, on) => {
+  test(`a needs row waiting 30 min or more is red, with a full-enough ring (${surface})`, async ($, on) => {
+    boot(on, { ...snapshot, sessions: snapshot.sessions.map(s => s.id === 'push-fix' ? { ...s, since: NOW - 45 * MIN } : s) })
+    const ui: any = await $.ui.mount(pane(surface, 'dock'))
+    expect((await ui.find({ type: 'Text', text: '45 min' }))?.props.color).toBe('error')
+    if (surface === 'desktop') {
+      const ring = (await svgsAlt(ui, 'Waiting 45 min'))[0]
+      expect(String(ring?.props.source)).toContain('#dc2626')
+    }
+    await ui.unmount()
+  })
+
+  test(`unknown needs row: no gauge, keeps ? (${surface})`, async ($, on) => {
+    boot(on, { ...snapshot, sessions: snapshot.sessions.filter(s => s.id === 'push-fix').map(s => ({ ...s, isUnknown: true })) })
+    const ui: any = await $.ui.mount(pane(surface, 'dock'))
+    expect(await ui.find({ type: 'Text', text: '?' })).toBeDefined()
+    expect(await svgsAlt(ui, 'Waiting')).toEqual([])
+    // No gauge, so the age sits dimmed at the right of line 1, as on Working rows.
+    const age = await ui.findAll({ type: 'Text', text: '12 min' })
+    expect(age.length).toBe(1)
+    expect(age[0].props.dimColor).toBe(true)
+    expect(age[0].props.color).toBeUndefined()
+    await ui.unmount()
+  })
+
+  test(`a No folder session: grey icon, no project label on line 3 (${surface})`, async ($, on) => {
     const scratch = '/Users/me/Library/Application Support/Claude/scratch-workspaces/x/scratch'
     boot(on, { ...snapshot, sessions: snapshot.sessions.filter(s => s.id === 'push-fix' || s.id === 'docs')
       .map(s => s.id === 'push-fix' ? { ...s, name: '7 ideas', cwd: scratch } : s),
       projects: { ...snapshot.projects, 'push-fix': { key: 'none', label: 'No folder' } } })
     const ui: any = await $.ui.mount(pane(surface, 'dock'))
     expect(await ui.find({ type: 'Text', text: 'No folder' })).toBeUndefined()
-    expect(await ui.find({ type: 'Text', text: 'desktop' })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: '7' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^7$/ })).toBeUndefined()
     if (surface === 'desktop') {
-      const bg = byKey(await ui.drawn(), 'tile-push-fix')?.props.backgroundColor
-      expect(bg).toBe('rgba(127, 127, 127, 0.16)')
+      expect(String((await svgsAlt(ui, 'desktop'))[0]?.props.source)).toContain('#8a8a8a')
+    } else {
+      expect(await ui.find({ type: 'Text', text: 'desktop' })).toBeDefined()
     }
     await ui.unmount()
   })
@@ -201,27 +251,32 @@ for (const surface of SURFACES) {
     const ui: any = await $.ui.mount(pane(surface, 'dock'))
     await ui.press({ key: 'tab-working' })
     expect((await ui.find({ type: 'Text', text: 'Write the setup guide for new users' }))?.props.dimColor).toBe(true)
+    expect((await ui.find({ type: 'Text', text: '5 min' }))?.props.dimColor).toBe(true)
+    expect((await ui.find({ type: 'Text', text: 'Run the tests' }))?.props.weight).toBeUndefined()
     await ui.press({ key: 'tab-done' })
     expect((await ui.find({ type: 'Text', text: 'Fixed 12 lint warnings in the parser.' }))?.props.dimColor).toBe(true)
+    expect((await ui.find({ type: 'Text', text: '2 h ago' }))?.props.dimColor).toBe(true)
     await ui.unmount()
   })
 
   test(`Working tab shows a pulsing dot while something runs (${surface})`, async ($, on) => {
     boot(on)
     const ui: any = await $.ui.mount(pane(surface, 'dock'))
+    // The Needs-you rows draw their own dots: the pulse is the Running Svg, or the dim `●`.
+    const dimDots = async (u: any) => (await u.findAll({ type: 'Text', text: '●' })).filter((x: any) => x.props.dimColor)
     if (surface === 'desktop') {
-      const svg = await ui.find({ type: 'Svg' })
+      const svg = (await svgsAlt(ui, 'Running'))[0]
       expect(svg?.props.isInteractive).toBe(true)
       expect(String(svg?.props.source)).toContain('prefers-reduced-motion')
       expect(await ui.find({ type: 'Text', text: '●' })).toBeUndefined()
     } else {
-      expect(await ui.find({ type: 'Text', text: '●' })).toBeDefined()
+      expect((await dimDots(ui)).length).toBe(1)
     }
     await ui.unmount()
     mem.set('snapshot', { ...snapshot, sessions: snapshot.sessions.filter(s => s.column !== 'working') })
     const idle: any = await $.ui.mount(pane(surface, 'dock'))
-    expect(await idle.find({ type: 'Svg' })).toBeUndefined()
-    expect(await idle.find({ type: 'Text', text: '●' })).toBeUndefined()
+    expect(await svgsAlt(idle, 'Running')).toEqual([])
+    expect(await dimDots(idle)).toEqual([])
     await idle.unmount()
   })
 
@@ -284,10 +339,11 @@ for (const surface of SURFACES) {
     mem.set('theme:tests', { theme: 'Beta work', source: 'manual' })
     mem.set('themeDue:Beta work', { due: '2026-12-20', source: 'manual' })
     const ui: any = await $.ui.mount(pane(surface, 'full', 120))
-    const labels = (await ui.findAll({ type: 'Text', text: /^(alpha|beta|gamma)$/ })).map((x: any) => x.text)
+    const labels = await sectionLabels(ui, /^(alpha|beta|gamma)$/)
     // Needs you: beta, alpha; Working: beta, alpha; Done: alpha, gamma. Rows don't repeat their label.
     expect(labels).toEqual(['beta', 'alpha', 'beta', 'alpha', 'alpha', 'gamma'])
     expect((await ui.find({ type: 'Text', text: 'gamma' }))?.props.dimColor).toBe(true)
+    expect((await ui.find({ type: 'Text', text: 'gamma' }))?.props.weight).toBe('medium')
     expect(await ui.find({ text: /\(\d+\)$/ })).toBeUndefined()
     await ui.unmount()
   })
@@ -367,8 +423,8 @@ for (const surface of SURFACES) {
     // Pick a database waits 3 min but is due soon; Fix the push hook waits 12 min with no deadline.
     mem.set('theme:db-pick', { theme: 'Soon', source: 'manual' })
     mem.set('themeDue:Soon', { due: '2026-12-08', source: 'manual' })
-    const order = async (ui: any) => (await texts(ui))
-      .filter(t => t === 'Pick a database' || t === 'Fix the push hook')
+    const order = async (ui: any) => (await ui.findAll({ type: 'Button' })).map((x: any) => x.text as string)
+      .filter((t: string) => t === 'Pick a database' || t === 'Fix the push hook')
     const ui: any = await $.ui.mount(pane(surface, 'dock'))
     expect(await order(ui)).toEqual(['Pick a database', 'Fix the push hook'])
     await ui.press({ key: 'toggle-settings' })
@@ -573,26 +629,40 @@ test('a cleared Done row comes back once it finishes again', async ($, on) => {
   await ui.unmount()
 })
 
-test('line 2 says where the session runs; nothing when unknown', async ($, on) => {
+test('the terminal says where the session runs on line 3; the desktop draws an icon instead', async ($, on) => {
   boot(on, { ...snapshot, sessions: snapshot.sessions.map(s =>
     s.id === 'docs' ? { ...s, surface: 'vscode' } : s.id === 'tests' ? { ...s, surface: null } : s) })
   const ui: any = await $.ui.mount(pane('terminal', 'dock'))
+  expect((await ui.findAll({ type: 'Text', text: 'desktop' })).length).toBe(2)
   await ui.press({ key: 'tab-working' })
   expect((await ui.findAll({ type: 'Text', text: 'VS Code' })).length).toBe(1)
   expect((await ui.findAll({ type: 'Text', text: 'desktop' })).length).toBe(0)
   expect(await ui.find({ type: 'Text', text: /·/ })).toBeUndefined()
   await ui.unmount()
+  const app: any = await $.ui.mount(pane('desktop', 'dock'))
+  await app.press({ key: 'tab-needs' })
+  expect(await app.find({ type: 'Text', text: /^(desktop|terminal)$/ })).toBeUndefined()
+  expect((await svgsAlt(app, 'desktop')).length).toBe(2)
+  await app.press({ key: 'tab-working' })
+  expect(await app.find({ type: 'Text', text: 'VS Code' })).toBeUndefined()
+  expect((await svgsAlt(app, 'VS Code')).length).toBe(1)
+  await app.unmount()
 })
 
 test('long names and questions stay one line, cut with … in a narrow dock', async ($, on) => {
   const long = 'A very long session name that never fits in a narrow dock at all'
   boot(on, { ...snapshot, sessions: snapshot.sessions.map(s => s.id === 'push-fix' ? { ...s, name: long } : s) })
-  const ui: any = await $.ui.mount(pane('terminal', 'dock', 30))
-  const name = (await ui.find({ key: 'open-push-fix' }))?.text as string
-  expect(name.endsWith('…')).toBe(true)
-  expect([...name].length).toBeLessThan(30)
-  expect((await ui.find({ type: 'Text', text: 'Allow git push?' }))?.props.wrap).toBe('truncate-end')
-  await ui.unmount()
+  for (const surface of SURFACES) {
+    const ui: any = await $.ui.mount(pane(surface, 'dock', 24))
+    const name = (await ui.find({ key: 'open-push-fix' }))?.text as string
+    expect(name.endsWith('…')).toBe(true)
+    expect([...name].length).toBeLessThan(24)
+    expect((await ui.find({ type: 'Text', text: 'Allow git push?' }))?.props.wrap).toBe('truncate-end')
+    // Under 40 columns the gauge keeps its number and drops the ring.
+    expect(await svgsAlt(ui, 'Waiting')).toEqual([])
+    expect(await ui.find({ type: 'Text', text: '12 min' })).toBeDefined()
+    await ui.unmount()
+  }
 })
 
 const HISTORY = 'Desktop history unavailable: showing running sessions only.'
@@ -963,14 +1033,14 @@ for (const surface of SURFACES) {
     expect(re?.props.plain).toBe(true)
     expect(re?.props.dimColor).toBe(true)
     // Needs you: Job hunt (due soonest) then Infra; the tag sits by the label, not on each row.
-    const labels = (await ui.findAll({ type: 'Text', text: /^(Job hunt|Infra|Not sorted yet)$/ })).map((x: any) => x.text)
+    const labels = await sectionLabels(ui, /^(Job hunt|Infra|Not sorted yet)$/)
     expect(labels).toEqual(['Job hunt', 'Infra'])
     const soon = await ui.findAll({ type: 'Text', text: 'due in 2 days' })
     expect(soon.length).toBe(1)
     expect(soon[0].props.color).toBe('error')
     expect((await ui.find({ type: 'Text', text: 'due Dec 20' }))?.props.dimColor).toBe(true)
     await ui.press({ key: 'tab-working' })
-    const working = (await ui.findAll({ type: 'Text', text: /^(Job hunt|Infra|Not sorted yet)$/ })).map((x: any) => x.text)
+    const working = await sectionLabels(ui, /^(Job hunt|Infra|Not sorted yet)$/)
     expect(working).toEqual(['Job hunt', 'Not sorted yet'])
     expect(await ui.find({ key: 'set-deadline:working:Not sorted yet' })).toBeUndefined()
     await ui.press({ key: 'retheme-all' })
@@ -978,7 +1048,7 @@ for (const surface of SURFACES) {
     expect(mem.has('theme:docs')).toBe(false)
     expect(mem.has('theme:done-1')).toBe(false)
     expect(mem.get('theme:db-pick')).toEqual({ theme: 'Infra', source: 'manual' })
-    expect((await ui.findAll({ type: 'Text', text: /^(Job hunt|Not sorted yet)$/ })).map((x: any) => x.text)).toEqual(['Not sorted yet'])
+    expect(await sectionLabels(ui, /^(Job hunt|Not sorted yet)$/)).toEqual(['Not sorted yet'])
     await ui.select({ key: 'group-by', value: 'status' })
     expect(await ui.find({ key: 'retheme-all' })).toBeUndefined()
     await ui.unmount()
@@ -1061,7 +1131,7 @@ for (const surface of SURFACES) {
     boot(on)
     seedThemes('theme')
     const ui: any = await $.ui.mount(pane(surface, 'full', 120))
-    const labels = (await ui.findAll({ type: 'Text', text: /^(Job hunt|Infra|Not sorted yet)$/ })).map((x: any) => x.text)
+    const labels = await sectionLabels(ui, /^(Job hunt|Infra|Not sorted yet)$/)
     // Groups keep one order across columns: by deadline, then needs count, then name.
     expect(labels).toEqual(['Job hunt', 'Infra', 'Job hunt', 'Not sorted yet', 'Not sorted yet'])
     expect((await ui.findAll({ type: 'Text', text: 'due in 2 days' })).length).toBe(2)

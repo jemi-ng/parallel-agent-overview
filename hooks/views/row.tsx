@@ -1,8 +1,9 @@
-import { dueLabel, shortAge, truncate, waitingText } from '../core/format'
+import { ageLabel, dueLabel, ringFill, truncate, waitingText, waitTone } from '../core/format'
 import { groupSessions, projectFor, sortRows } from '../core/group'
 import { surfaceLabel, type Prefs } from '../core/prefs'
 import type { BoardSession, Column, Snapshot } from '../core/types'
 import { localDay, monthGrid, shiftMonth } from '../core/themes'
+import { dotSvg, ringSvg, surfaceSvg, TONE_HEX } from './icons'
 
 /** How far a desktop draws a plain Button's text in from its edge, in cells: its native button's padding. */
 export const BUTTON_INSET = 0.5
@@ -11,27 +12,20 @@ export const UNKNOWN_COPY = 'Status unknown: this session started before Agent I
 export const HISTORY_COPY = 'Desktop history unavailable: showing running sessions only.'
 export const EMPTY_COPY = 'No sessions running. Start one and it shows up here.'
 
-/** No theme key holds a soft amber; the terminal draws no alpha, so it keeps the amber text alone. */
-const QUESTION_TINT = 'rgba(217, 119, 6, 0.14)'
-
-/**
- * Project tile tints: muted low-alpha fills (no theme key is soft enough to sit behind text), each paired
- * with a theme key for the initial, which is all the terminal draws since it has no alpha.
- * No amber or red: those mean Needs you and due soon.
- */
-const TILE_TINTS: readonly { fill: string; ink: string }[] = [
-  { fill: 'rgba(59, 130, 246, 0.16)', ink: 'suggestion' },
-  { fill: 'rgba(139, 92, 246, 0.16)', ink: 'merged' },
-  { fill: 'rgba(20, 184, 166, 0.16)', ink: 'planMode' },
-  { fill: 'rgba(100, 116, 139, 0.18)', ink: 'subtle' },
-  { fill: 'rgba(236, 72, 153, 0.14)', ink: 'remember' },
-  { fill: 'rgba(34, 197, 94, 0.14)', ink: 'success' },
+/** Project tints for the where-it-runs icon's SVG, picked per folder. No amber or red: those mean Needs you and due soon. */
+const TILE_TINTS: readonly { hex: string }[] = [
+  { hex: '#3b82f6' }, { hex: '#8b5cf6' }, { hex: '#14b8a6' }, { hex: '#64748b' }, { hex: '#ec4899' }, { hex: '#22c55e' },
 ]
 
-/** The No folder tile: a low-alpha grey fill with dim ink. */
-const NEUTRAL_TILE = { fill: 'rgba(127, 127, 127, 0.16)', ink: 'inactive' }
+/** The No folder tint: neutral grey. */
+const NEUTRAL_TILE = { hex: '#8a8a8a' }
 
-const TILE_WIDTH = 3
+/** The dot and icon cells, each with its gap: the text column starts this far in. */
+const DOT_WIDTH = 1
+const ICON_WIDTH = 2
+const LEAD = DOT_WIDTH + 1 + ICON_WIDTH + 1
+/** The ring needs this many columns of dock; narrower, the gauge keeps its number alone. */
+const RING_MIN_COLS = 40
 
 export type SnoozeFor = '30m' | '2h' | 'change'
 
@@ -144,33 +138,55 @@ const hash = (text: string): number => {
   return h
 }
 
-/** The session tile: a small fixed square holding the session name's initial, tinted per project (grey for No folder). */
-function tile(c: ViewCtx, s: BoardSession) {
-  const { Box, Text } = c.E
+/** Whether the surface draws Svg: the desktop app; the terminal's elements have none. */
+const hasSvg = (c: ViewCtx) => c.surface !== 'terminal' && !!c.E.Svg
+
+/** The dot cell: an amber dot on Needs-you rows (`●` on the terminal); empty elsewhere, so text lines up. */
+function rowDot(c: ViewCtx, s: BoardSession) {
+  const { Box, Text, Svg } = c.E
+  const dot = s.column !== 'needs' ? null
+    : hasSvg(c) ? <Svg source={dotSvg(TONE_HEX.warning)} width={8} height={8} alt="Needs you" />
+    : <Text color="warning">●</Text>
+  return <Box width={DOT_WIDTH} height={1} flexShrink={0} alignItems="center" justifyContent="center">{dot}</Box>
+}
+
+/** The icon cell: where the session runs, tinted per project (grey for No folder); the terminal leaves it empty. */
+function rowIcon(c: ViewCtx, s: BoardSession) {
+  const { Box, Svg } = c.E
+  const where = surfaceLabel(s)
   const p = projectOf(c, s)
   const tint = p.key === 'none' ? NEUTRAL_TILE : TILE_TINTS[hash(p.key) % TILE_TINTS.length]!
-  const initial = ([...s.name].find(ch => /[\p{L}\p{N}]/u.test(ch)) ?? '?').toUpperCase()
   return (
-    <Box key={`tile-${s.id}`} width={TILE_WIDTH} height={1} flexShrink={0} alignSelf="flex-start" justifyContent="center"
-      backgroundColor={c.surface === 'terminal' ? undefined : tint.fill}>
-      <Text color={tint.ink} weight="semibold">{initial}</Text>
+    <Box width={ICON_WIDTH} height={1} flexShrink={0} alignItems="center" justifyContent="center">
+      {hasSvg(c) && where && <Svg source={surfaceSvg(where, tint.hex)} width={14} height={14} alt={where} />}
     </Box>
   )
 }
 
-/** Line 3, by column: the quoted question, the start of the first prompt, or the app's wrap-up line. */
+/** The wait gauge: a ring filling toward 60 min over the wait in the same colour; on the terminal or a narrow dock, the number alone. */
+function gauge(c: ViewCtx, s: BoardSession, cols: number) {
+  const { Box, Text, Svg } = c.E
+  const tone = waitTone(s.since, c.now)
+  const age = ageLabel(s.since, c.now, s.column)
+  return (
+    <Box flexDirection="column" flexShrink={0} alignItems="center">
+      {hasSvg(c) && cols >= RING_MIN_COLS && (
+        <Svg source={ringSvg(ringFill(s.since, c.now), TONE_HEX[tone])} width={22} height={22}
+          alt={`Waiting ${age}`} />
+      )}
+      <Text color={tone}>{age}</Text>
+    </Box>
+  )
+}
+
+/** Line 2, by column: the quoted question in normal colour, the start of the first prompt, or the app's wrap-up line. */
 function detail(c: ViewCtx, s: BoardSession) {
   const { Box, Text } = c.E
   const inset = insetOf(c)
   if (s.column === 'needs') {
     const question = waitingText(s)
     if (!question) return null
-    const tint = c.surface === 'terminal' ? undefined : QUESTION_TINT
-    return (
-      <Box marginLeft={inset} backgroundColor={tint} paddingX={tint ? 1 : 0}>
-        <Text color="warning" weight="semibold" wrap="truncate-end">{question}</Text>
-      </Box>
-    )
+    return <Box paddingLeft={inset}><Text wrap="truncate-end">{question}</Text></Box>
   }
   const text = s.column === 'working' ? s.firstPrompt : s.summary
   if (!text) return null
@@ -217,7 +233,7 @@ function line(c: ViewCtx, el: unknown) {
 }
 
 /**
- * Where there is hover: Snooze and Theme buttons at the end of line 2, hidden until the row is hovered.
+ * Where there is hover: Snooze and Theme buttons at the end of line 3, hidden until the row is hovered.
  * A press opens that picker for good (until a pick or Cancel): a Select hidden on hover would lose its
  * anchor as soon as its list opened outside the row.
  */
@@ -241,37 +257,47 @@ function hoverPickers(c: ViewCtx, s: BoardSession, isSnoozable: boolean, isTypin
   )
 }
 
-/** One session: tile, name and short age; project, where it runs, deadline; then line 3 by column. */
+/**
+ * One session, Mail-style: dot, icon, then the text column (name and, where there is no gauge, the age; the question,
+ * first prompt or wrap-up; folder, where it runs on the terminal, deadline), then the wait gauge on Needs you.
+ */
 export function row(c: ViewCtx, s: BoardSession, cols: number, o: RowOpts = {}) {
   const { Box, Text, Button } = c.E
-  const age = shortAge(s.since, c.now)
-  /** Less the tile and its gap, the age and its gap, the `?` and its gap, and the button's inset. */
-  const name = truncate(s.name, Math.max(4, cols - (TILE_WIDTH + 1) - (age.length + 1) - (s.isUnknown ? 2 : 0) - 1))
+  const isNeeds = s.column === 'needs'
+  const isGauged = isNeeds && !s.isUnknown
+  const age = ageLabel(s.since, c.now, s.column)
+  /** Less the dot, the icon, the age (gauge or line 1) and its gap, the `?` and its gap, and the button's inset. */
+  const name = truncate(s.name, Math.max(4, cols - (DOT_WIDTH + 1) - (ICON_WIDTH + 1) - (age.length + 1) - (s.isUnknown ? 2 : 0) - 1))
   const owner = projectOf(c, s)
   const project = o.isProjectShown !== false && owner.key !== 'none' ? owner.label : ''
-  const where = surfaceLabel(s)
+  /** The desktop shows where it runs as the icon; the terminal names it on line 3. */
+  const where = c.surface === 'terminal' ? surfaceLabel(s) : null
   const due = o.isDueShown === false ? null : dueLabel(c.dueOf(s), c.now)
   const inset = insetOf(c)
-  /** Where there is hover, the pickers show at the end of line 2 on hover; elsewhere on a line of its own, so the name keeps its room. */
-  const isSnoozable = !o.isSnoozed && s.column === 'needs'
+  /** Where there is hover, the pickers show at the end of line 3 on hover; elsewhere on a line of its own, so the name keeps its room. */
+  const isSnoozable = !o.isSnoozed && isNeeds
   const isTyping = c.edit.newThemeFor === s.id
 
   return (
     <Box key={`row-${s.id}`} flexDirection="row" columnGap={1} marginBottom={1}>
-      {tile(c, s)}
+      {rowDot(c, s)}
+      {rowIcon(c, s)}
       <Box flexDirection="column" flexGrow={1} width={0}>
         <Box flexDirection="row" columnGap={1}>
           <Box flexDirection="row" columnGap={1} flexGrow={1} width={0}>
-            <Button key={`open-${s.id}`} plain onPress={() => c.onOpen(s)}>{name}</Button>
+            <Button key={`open-${s.id}`} plain onPress={() => c.onOpen(s)}>
+              {isNeeds ? <Text weight="semibold">{name}</Text> : name}
+            </Button>
             {s.isUnknown && <Text dimColor>?</Text>}
           </Box>
-          <Text dimColor>{age}</Text>
+          {!isGauged && <Text dimColor>{age}</Text>}
         </Box>
         {s.isUnknown && hasHover(c) && (
           <Box display="none" hover={{ display: 'flex' }} paddingLeft={inset}>
             <Text dimColor>{UNKNOWN_COPY}</Text>
           </Box>
         )}
+        {detail(c, s)}
         {(project || where || due || hasHover(c)) && <Box flexDirection="row" columnGap={1}>
           <Box flexDirection="row" columnGap={2} paddingLeft={inset} flexGrow={1} width={0}>
             {project && <Text dimColor wrap="truncate-end">{project}</Text>}
@@ -282,7 +308,6 @@ export function row(c: ViewCtx, s: BoardSession, cols: number, o: RowOpts = {}) 
           </Box>
           {hasHover(c) && hoverPickers(c, s, isSnoozable, isTyping)}
         </Box>}
-        {detail(c, s)}
         {isSnoozable && !hasHover(c) && line(c, snoozeSelect(c, s))}
         {isTyping ? newThemeInput(c, s) : !hasHover(c) && line(c, themeSelect(c, s))}
         {o.isSnoozed && (
@@ -291,14 +316,26 @@ export function row(c: ViewCtx, s: BoardSession, cols: number, o: RowOpts = {}) 
           </Box>
         )}
       </Box>
+      {isGauged && gauge(c, s, cols)}
     </Box>
   )
 }
 
-/** A dim label over a group of rows, lined up with the names beside their tiles. */
-function groupLabel(c: ViewCtx, label: string) {
+/** A section label's words: a dim `▾ `, then the label at medium weight. */
+function sectionTitle(c: ViewCtx, label: string) {
   const { Box, Text } = c.E
-  return <Box paddingLeft={insetOf(c) + TILE_WIDTH + 1} marginBottom={1}><Text dimColor>{label}</Text></Box>
+  return (
+    <Box flexDirection="row" flexGrow={1} width={0}>
+      <Text dimColor>{'▾ '}</Text>
+      <Text dimColor weight="medium" wrap="truncate-end">{label}</Text>
+    </Box>
+  )
+}
+
+/** A dim label over a group of rows, lined up with the rows' text column. */
+function groupLabel(c: ViewCtx, label: string) {
+  const { Box } = c.E
+  return <Box paddingLeft={LEAD + insetOf(c)} marginBottom={1}>{sectionTitle(c, label)}</Box>
 }
 
 /** Set deadline, or Clear deadline when one is set: revealed on hover where there is hover. */
@@ -380,9 +417,9 @@ function themeLabel(c: ViewCtx, key: string, label: string, scope: string) {
   const tag = dueLabel(due, c.now)
   const isEditing = isSorted && c.edit.deadline?.theme === label && c.edit.deadline.scope === scope
   return (
-    <Box key={`group-${scope}-${key}`} flexDirection="column" paddingLeft={insetOf(c) + TILE_WIDTH + 1} marginBottom={1}>
+    <Box key={`group-${scope}-${key}`} flexDirection="column" paddingLeft={LEAD + insetOf(c)} marginBottom={1}>
       <Box flexDirection="row" columnGap={2} alignItems="center">
-        <Text dimColor wrap="truncate-end">{label}</Text>
+        {sectionTitle(c, label)}
         {tag && (tag.isSoon
           ? <Text color="error">{tag.text}</Text>
           : <Text dimColor>{tag.text}</Text>)}
