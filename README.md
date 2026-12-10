@@ -9,7 +9,17 @@ When you run many Claude Code sessions at once, it's hard to tell which one is s
 - **Sorted for you.** Sessions follow your app sidebar sections. The rest are sorted by Claude Haiku, steered by plain-English rules you write.
 - **No separate app.** It's a mod: it lives in the Claude app's own panes and status line.
 
-![The inbox docked beside a chat, on the Needs you tab, with made-up sessions](docs/screenshots/inbox-needs-you.png)
+### Two views inside the Claude app
+
+**The inbox** docks in a side pane beside your chat, one tab at a time: Needs you, Working or Done. Open it with `/inbox`, or click the small widget each new chat shows.
+
+<p align="center"><img src="docs/screenshots/group-by-section.png" width="440" alt="The inbox in a side pane, grouped by section with the settings panel open: Job hunt due in 2 days, Photo app due Dec 20"></p>
+
+**The board** shows all three columns across the whole window. Open it with `/inbox board`, or the expand button in the inbox's title bar.
+
+![The board: Needs you, Working and Done columns, rows grouped by section, with deadlines](docs/screenshots/board.png)
+
+**In the menu bar too (optional).** Agent Inbox itself lives only inside the Claude app. To see what waits from the Mac menu bar, also install the separate [Claude Usage Bar](https://github.com/jemi-ng/claude-usage-bar) app: it shows a `● 2` badge and an Agents tab next to your Claude usage limits.
 
 ## Install
 
@@ -49,8 +59,6 @@ Each row shows the session's name and how long it has been in its state. Under t
 **Every reply waits for you.** When Claude finishes a reply, the session moves to Needs you and stays there until you hover it and press **Mark done**. Ask it something again and it goes to Working, then back to Needs you when Claude replies. Replies that finished before you first opened this version count as done.
 
 Hover a row to mark it done, snooze it (`30 min`, `2 h`, `Until it changes`) or move it to another section.
-
-![The board: Needs you, Working and Done columns, rows grouped by section, with deadlines](docs/screenshots/board.png)
 
 ## How it works
 
@@ -106,8 +114,6 @@ A session's section comes from, in order of precedence:
 **Deadlines.** When a session's name or first prompt states a deadline ("due Friday", "by Jan 15"), Haiku extracts it and sets it on the section. By default, sessions sort by their section's deadline, soonest first. Turn on **Sort by waiting time** in settings (**⋯**) to put the session blocked on you longest first; its section moves to the top. Within 3 days the tag turns red (`due in 2 days`, `due today`, `overdue`). Hover a section header for **Set deadline** or **Clear deadline**. Set deadline opens a month calendar: click a day, or type a date like `Dec 20`, `20 Dec` or `2026-12-20`. A deadline you set or clear by hand wins over an extracted one.
 
 **Re-sort all sections** (in settings, when grouping by Section) clears every section you didn't pick by hand, so Haiku sorts those sessions again with your current rules.
-
-![The inbox grouped by section with the settings panel open: Job hunt due in 2 days, Photo app due Dec 20](docs/screenshots/group-by-section.png)
 
 ## Evaluation
 
