@@ -313,7 +313,9 @@ for (const surface of SURFACES) {
     boot(on, { ...snapshot, sessions: snapshot.sessions.filter(s => s.column === 'working') })
     const ui: any = await $.ui.mount(pane(surface, 'dock'))
     await ui.press({ key: 'tab-needs' })
-    expect(await ui.find({ type: 'Text', text: 'Nothing needs you.' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: 'Nothing needs you right now' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: '2 working' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^Next deadline/ })).toBeUndefined()
     await ui.press({ key: 'show-working' })
     expect(await ui.find({ text: 'Write the docs' })).toBeDefined()
     await ui.press({ key: 'tab-done' })
@@ -326,9 +328,42 @@ for (const surface of SURFACES) {
     await idle.press({ key: 'tab-working' })
     expect(await idle.find({ type: 'Text', text: 'Nothing is running.' })).toBeDefined()
     await idle.press({ key: 'tab-needs' })
-    expect(await idle.find({ type: 'Text', text: 'Nothing needs you.' })).toBeDefined()
+    expect(await idle.find({ type: 'Text', text: 'Nothing needs you right now' })).toBeDefined()
     expect(await idle.find({ key: 'show-working' })).toBeUndefined()
     await idle.unmount()
+  })
+
+  test(`empty Needs you names the next deadline (${surface})`, async ($, on) => {
+    boot(on, { ...snapshot, sessions: snapshot.sessions.filter(s => s.column === 'working') })
+    mem.set('theme:tests', { theme: 'Beta work', source: 'manual' })
+    mem.set('themeDue:Beta work', { due: '2026-12-20', source: 'manual' })
+    const ui: any = await $.ui.mount(pane(surface, 'dock'))
+    await ui.press({ key: 'tab-needs' })
+    expect(await ui.find({ type: 'Text', text: 'Next deadline: Beta work, ' })).toBeDefined()
+    const due = (await ui.findAll({ type: 'Text', text: 'due Dec 20' })).find((x: any) => x.text === 'due Dec 20')
+    expect(due).toBeDefined()
+    expect(due.props.color).toBeUndefined()
+    expect(due.props.dimColor).toBe(true)
+    await ui.unmount()
+  })
+
+  test(`empty Needs you draws a due-soon deadline's due text in error (${surface})`, async ($, on) => {
+    boot(on, { ...snapshot, sessions: snapshot.sessions.filter(s => s.column === 'working') })
+    const d = new Date(NOW)
+    const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    mem.set('theme:tests', { theme: 'Beta work', source: 'manual' })
+    mem.set('themeDue:Beta work', { due: today, source: 'manual' })
+    const ui: any = await $.ui.mount(pane(surface, 'dock'))
+    await ui.press({ key: 'tab-needs' })
+    const due = (await ui.findAll({ type: 'Text', text: 'due today' })).find((x: any) => x.text === 'due today')
+    expect(due).toBeDefined()
+    expect(due.props.color).toBe('error')
+    const lead = await ui.find({ type: 'Text', text: 'Next deadline: Beta work, ' })
+    expect(lead?.props.dimColor).toBe(true)
+    // The due text is a sibling of the dim lead in a row Box, not nested in a dimmed Text.
+    expect(parentOf(await ui.drawn(), 'due today')?.type).toBe('Box')
+    expect(parentOf(await ui.drawn(), 'Next deadline: Beta work, ')?.type).toBe('Box')
+    await ui.unmount()
   })
 
   test(`full: three columns headed like the tabs, rows flat under Status (${surface})`, async ($, on) => {
@@ -354,15 +389,45 @@ for (const surface of SURFACES) {
     expect(labels).toEqual(['beta', 'alpha', 'beta', 'alpha', 'alpha', 'gamma'])
     expect((await ui.find({ type: 'Text', text: 'gamma' }))?.props.dimColor).toBe(true)
     expect((await ui.find({ type: 'Text', text: 'gamma' }))?.props.weight).toBe('medium')
+    expect((await ui.find({ type: 'Text', text: 'gamma' }))?.props.wrap).toBe('truncate-end')
+    // The label's Box takes the row's slack at width 0, so a long label cuts with … and the due tag stays seated.
+    const box = parentOf(await ui.drawn(), 'gamma')
+    expect(box?.props.width).toBe(0)
+    expect(box?.props.flexGrow).toBe(1)
     expect(await ui.find({ text: /\(\d+\)$/ })).toBeUndefined()
     await ui.unmount()
   })
 
-  test(`widget: counts only (${surface})`, async ($, on) => {
+  test(`widget: dot, need count and longest wait (${surface})`, async ($, on) => {
     boot(on)
     const ui: any = await $.ui.mount(pane(surface, 'widget'))
-    expect((await ui.find({ key: 'widget-open' }))?.text).toBe('2 need you, 2 working')
+    const text = (await ui.find({ key: 'widget-open' }))?.text
+    expect(text).toContain('● 2 need you')
+    expect(text).toContain('longest 12 min')
+    const age = (await ui.findAll({ type: 'Text', text: '12 min' })).find((x: any) => x.text === '12 min')
+    expect(age?.props.color).toBe('warning')
+    expect(age?.props.dimColor).toBeUndefined()
     await ui.unmount()
+    mem.set('snapshot', { ...snapshot, sessions: snapshot.sessions.filter(s => s.column === 'working') })
+    const idle: any = await $.ui.mount(pane(surface, 'widget'))
+    const idleText = (await idle.find({ key: 'widget-open' }))?.text
+    expect(idleText).toContain('2 working')
+    expect(idleText).not.toContain('●')
+    await idle.unmount()
+  })
+
+  test(`widget: dot is amber, a 30+ min wait is red, an empty inbox says so (${surface})`, async ($, on) => {
+    boot(on, { ...snapshot, sessions: snapshot.sessions.map(s => s.id === 'push-fix' ? { ...s, since: NOW - 45 * 60_000 } : s) })
+    const ui: any = await $.ui.mount(pane(surface, 'widget'))
+    const exact = async (text: string) => (await ui.findAll({ type: 'Text', text })).find((x: any) => x.text === text)
+    expect((await exact('● 2 need you'))?.props.color).toBe('warning')
+    expect((await exact('45 min'))?.props.color).toBe('error')
+    expect((await exact('45 min'))?.props.dimColor).toBeUndefined()
+    await ui.unmount()
+    mem.set('snapshot', { ...snapshot, sessions: snapshot.sessions.filter(s => s.column === 'done') })
+    const none: any = await $.ui.mount(pane(surface, 'widget'))
+    expect((await none.find({ key: 'widget-open' }))?.text).toBe('Nothing running')
+    await none.unmount()
   })
 
   test(`unknown row shows ? and the exact copy (${surface})`, async ($, on) => {
@@ -500,7 +565,7 @@ for (const surface of SURFACES) {
       'push-fix': { until: NOW + 120 * MIN, column: 'needs' },
       'db-pick': { until: 'change', column: 'needs' },
     })
-    expect(await ui.find({ type: 'Text', text: 'Nothing needs you.' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: 'Nothing needs you right now' })).toBeDefined()
     await ui.unmount()
   })
 
@@ -642,7 +707,7 @@ test('the board and widget leave snoozed sessions out', async ($, on) => {
   expect(await full.find({ type: 'Text', text: '1 Needs you' })).toBeDefined()
   await full.unmount()
   const widget: any = await $.ui.mount(pane('terminal', 'widget'))
-  expect((await widget.find({ key: 'widget-open' }))?.text).toBe('1 need you, 2 working')
+  expect((await widget.find({ key: 'widget-open' }))?.text).toContain('● 1 need you')
   await widget.unmount()
 })
 

@@ -33,7 +33,8 @@ In the desktop app, where `/plugin` doesn't run: click **+** next to the prompt 
 
 ## Use it
 
-- **The widget.** Each new chat opens a small Agent inbox widget with the counts, like `2 need you, 3 working`. Click it to open the inbox. Turn this off with **Open in every chat** in settings.
+- **The widget.** Each new chat opens a small Agent inbox widget with a dot, the count and the longest wait, like `2 need you, longest 25 min` (or `3 working` when nothing waits). Click it to open the inbox. Turn this off with **Open in every chat** in settings.
+- **Rows.** Each row has an amber dot when it needs you, an icon for where the session runs, a bold name, and a ring with a wait gauge like `25 min`: amber under 30 min, red from 30. Ages read `25 min`, `2 h`, `3 d`; Done adds `ago`.
 - **`/inbox`** opens the inbox beside the chat. It opens on the Needs you tab if anything is waiting, else on Working.
 - **`/inbox board`** opens the board: the same sessions in three columns across the whole window. The expand button in the inbox's title bar does the same.
 - **The status line** shows `N need you` while anything is waiting.
@@ -88,7 +89,7 @@ The decision logic is pure TypeScript in [`hooks/core/`](hooks/core), unit-teste
 
 ## Sections
 
-**Group by** in the inbox settings (⚙) offers **Status**, **Section** and **Folder**. Folder is the session's git repository, else its working folder. Chats in the desktop app's scratch folders, temp folders or your home folder go under **No folder**.
+**Group by** in the inbox settings (**⋯**) offers **Status**, **Section** and **Folder**. Folder is the session's git repository, else its working folder. Chats in the desktop app's scratch folders, temp folders or your home folder go under **No folder**.
 
 A session's section comes from, in order of precedence:
 
@@ -98,9 +99,9 @@ A session's section comes from, in order of precedence:
 
 **Rules.** Type `/inbox rules` to create your rules file at `~/.claude/skills/agent-inbox-themes/SKILL.md`, copied from [the example](examples/agent-inbox-themes/SKILL.md). Write one plain-English rule per line, such as "Video scripts, thumbnails and channel ideas go under YouTube." Haiku reads them for every session it sorts. With no file, Haiku sorts on its own judgement.
 
-**Deadlines.** When a session's name or first prompt states a deadline ("due Friday", "by Jan 15"), Haiku extracts it and sets it on the section. By default, sessions sort by their section's deadline, soonest first. **Sort by** in settings switches to **Waiting time**: the session blocked on you longest comes first, and its section moves to the top. Within 3 days the tag turns red (`due in 2 days`, `due today`, `overdue`). Hover a section label for **Set deadline** or **Clear deadline**. Set deadline opens a month calendar: click a day, or type a date like `Dec 20`, `20 Dec` or `2026-12-20`. A deadline you set or clear by hand wins over an extracted one.
+**Deadlines.** When a session's name or first prompt states a deadline ("due Friday", "by Jan 15"), Haiku extracts it and sets it on the section. By default, sessions sort by their section's deadline, soonest first. Turn on **Sort by waiting time** in settings (**⋯**) to put the session blocked on you longest first; its section moves to the top. Within 3 days the tag turns red (`due in 2 days`, `due today`, `overdue`). Hover a section label for **Set deadline** or **Clear deadline**. Set deadline opens a month calendar: click a day, or type a date like `Dec 20`, `20 Dec` or `2026-12-20`. A deadline you set or clear by hand wins over an extracted one.
 
-**Re-sort all** (in settings, when grouping by Section) clears every section you didn't pick by hand, so Haiku sorts those sessions again with your current rules.
+**Re-sort all sections** (in settings, when grouping by Section) clears every section you didn't pick by hand, so Haiku sorts those sessions again with your current rules.
 
 ![The inbox grouped by section: Job hunt due in 2 days, Photo app due Dec 18](docs/screenshots/group-by-section.png)
 
@@ -128,12 +129,13 @@ Without rules, Haiku missed two ambiguous cases. It filed "How long do I boil an
 | `/inbox board` | Open the board in the whole window |
 | `/inbox rules` | Create your sorting rules from the example, or say where they are |
 | `/inbox eval` | Run the section eval (40 Haiku calls) |
-| `/inbox demo` | Show made-up sessions in this chat, for a tour or screenshots; again to go back. Section, deadline, bell and settings changes apply in that chat only; nothing is saved |
-| 🔔 / 🔕 | Notify when a session starts needing you (on by default) |
-| ⚙ **Group by** | Status, Section or Folder |
-| ⚙ **Sort by** | Deadline (soonest first) or Waiting time (longest blocked first) |
-| ⚙ **Re-sort all** | Sort again every session you didn't place by hand |
-| ⚙ **Open in every chat** | Open the widget when a chat starts (on by default) |
+| `/inbox demo` | Show made-up sessions in this chat, for a tour or screenshots; again to go back. Section, deadline and settings changes apply in that chat only; nothing is saved |
+| **⋯** | Open or close the settings panel |
+| **⋯** > **Sort by waiting time** | On: longest blocked first. Off (hint: `Off sorts by deadline`): soonest deadline first |
+| **⋯** > **Group by** | Status, Section or Folder |
+| **⋯** > **Notify when a session needs you** | On or off (on by default) |
+| **⋯** > **Open in every chat** | Open the widget when a chat starts (on by default) |
+| **⋯** > **Re-sort all sections** | Shown when grouping by Section: sort again every session you didn't place by hand |
 | Row hover: **Snooze** | Leave Needs you and the badge for 30 min, 2 h, or until it changes |
 | Row hover: **Section** | Move the session to a section, or back with **Follow app section** |
 | **Clear done** | Hide the finished sessions until they change again |
@@ -148,7 +150,7 @@ Settings, snoozes and sections are kept in the plugin's store, so they survive r
 - **Jumping to a session needs the macOS desktop app.** It opens the app's own `claude://` link to the chat. Terminal and background sessions get their resume command copied instead.
 - **One install for all sessions.** The shared store is tied to how the plugin was installed. Sessions running another copy (say, a `--plugin-dir` dev copy) don't see each other.
 - **Background sessions are lightly tested.** Their status comes from `claude agents` alone, without a reporter record.
-- **Model calls cost tokens.** Each session outside an app section is sorted once by Haiku, at most 5 per poll. Re-sort all sorts them again.
+- **Model calls cost tokens.** Each session outside an app section is sorted once by Haiku, at most 5 per poll. Re-sort all sections sorts them again.
 - **It can't answer prompts.** The mod API can't respond to another session's permission prompt or question, so the inbox takes you to the session instead.
 
 ## Development

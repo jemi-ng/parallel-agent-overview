@@ -1,5 +1,6 @@
 import type { BoardSession, Column } from '../core/types'
 import { sortRows } from '../core/group'
+import { dueLabel } from '../core/format'
 import {
   EMPTY_COPY, type ViewCtx, countOf, errorLine, footers, groupedRows, headingParts, midnightOf, row,
 } from './row'
@@ -134,13 +135,35 @@ export function clearDoneButton(c: ViewCtx, o: InboxOpts) {
   )
 }
 
+/** The soonest section deadline among the visible sessions' sections, or null when none has one. */
+export function nextDeadline(c: ViewCtx): { label: string; text: string; isSoon: boolean } | null {
+  let best: { label: string; due: string } | null = null
+  for (const name of new Set(c.snapshot.sessions.map(s => c.themeOf(s)))) {
+    const due = name ? c.themeDueOf(name) : undefined
+    if (name && due && dueLabel(due, c.now) && (!best || due < best.due)) best = { label: name, due }
+  }
+  const tag = best && dueLabel(best.due, c.now)
+  return best && tag ? { label: best.label, text: tag.text, isSoon: tag.isSoon } : null
+}
+
 function needsTab(c: ViewCtx, o: InboxOpts) {
-  const { Box, Button } = c.E
+  const { Box, Button, Text } = c.E
   const needs = c.snapshot.sessions.filter(s => s.column === 'needs')
+  const working = countOf(c.snapshot, 'working')
+  const next = nextDeadline(c)
   return [
     needs.length > 0 ? groupedRows(c, needs, 'needs', c.cols) : [
-      quiet(c, 'Nothing needs you.'),
-      countOf(c.snapshot, 'working') > 0 && (
+      <Box key="needs-empty" flexDirection="column" marginBottom={1}>
+        <Text weight="semibold">Nothing needs you right now</Text>
+        {working > 0 && <Text dimColor>{`${working} working`}</Text>}
+        {next && (
+          <Box flexDirection="row">
+            <Text dimColor>{`Next deadline: ${next.label}, `}</Text>
+            {next.isSoon ? <Text color="error">{next.text}</Text> : <Text dimColor>{next.text}</Text>}
+          </Box>
+        )}
+      </Box>,
+      working > 0 && (
         <Box marginBottom={1}>
           <Button key="show-working" plain onPress={() => o.onTab('working')}>Show working</Button>
         </Box>
