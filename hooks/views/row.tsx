@@ -191,7 +191,7 @@ function gauge(c: ViewCtx, s: BoardSession, cols: number) {
   return (
     <Box flexDirection="column" flexShrink={0} alignItems="center">
       {hasSvg(c) && cols >= RING_MIN_COLS && (
-        <Svg source={ringSvg(ringFill(s.since, c.now), TONE_HEX[tone])} width={22} height={22}
+        <Svg source={ringSvg(ringFill(s.since, c.now), TONE_HEX[tone])} width={14} height={14}
           alt={`Waiting ${age}`} />
       )}
       <Text color={tone}>{age}</Text>

@@ -10,7 +10,7 @@ export function dotSvg(hex: string): string {
   return `<svg ${NS} viewBox="0 0 8 8" width="8" height="8"><circle cx="4" cy="4" r="3" fill="${hex}"/></svg>`
 }
 
-/** A 22x22 wait gauge: a faint track and an arc from 12 o'clock, `fill` (0 to 1) of the way round. */
+/** A wait gauge drawn at 14 px (viewBox 22): a faint track and an arc from 12 o'clock, `fill` (0 to 1) of the way round. */
 export function ringSvg(fill: number, hex: string): string {
   const track = `<circle cx="11" cy="11" r="${RING_R}" fill="none" stroke="${hex}" stroke-opacity="0.25" stroke-width="2.5"/>`
   const arc = fill > 0

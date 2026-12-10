@@ -219,6 +219,8 @@ for (const surface of SURFACES) {
     if (surface === 'desktop') {
       const ring = (await svgsAlt(ui, 'Waiting 45 min'))[0]
       expect(String(ring?.props.source)).toContain('#dc2626')
+      // The ring matches the row icon's 14 px, so it doesn't outweigh the row.
+      expect([ring?.props.width, ring?.props.height]).toEqual([14, 14])
     }
     await ui.unmount()
   })
