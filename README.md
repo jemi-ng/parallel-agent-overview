@@ -13,7 +13,7 @@ When you run many Claude Code sessions at once, it's hard to tell which one is s
 
 ## Install
 
-Requires the Claude desktop app on macOS, or Claude Code 2.1.335 or later in a terminal.
+Requires the Claude desktop app on macOS, or Claude Code 2.1.335 or later in a terminal. Check with `claude --version`, and update with `claude update`. Older versions answer `/inbox` with `Unknown command`.
 
 At the prompt of a terminal Claude Code session:
 
@@ -185,6 +185,10 @@ The design spec and the spikes that tested its assumptions are in [`docs/`](docs
 - **The Claude desktop app's own session list.** The sidebar lists Code sessions, and the app has its own list of sessions waiting for you. Agent Inbox adds terminal and background sessions, the Working and Done split, sections and deadlines.
 - **`claude agents`.** Claude Code's Agent View lists running sessions in the terminal. Agent Inbox uses its JSON output as the record of which sessions exist.
 - **[agent-center](https://github.com/caaarlxs/agent-center)** (and [ayanguas's fork](https://github.com/ayanguas/agent-center)): a local macOS dashboard for Claude desktop sessions, with controls to answer, resume and stop them. Its clear columns inspired the board view.
+
+## Help
+
+Found a bug or have an idea? [Open an issue](https://github.com/jemi-ng/parallel-agent-overview/issues).
 
 ## License
 
