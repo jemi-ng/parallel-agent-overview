@@ -212,16 +212,11 @@ for (const surface of SURFACES) {
     await ui.unmount()
   })
 
-  test(`a needs row waiting 30 min or more is red, with a full-enough ring (${surface})`, async ($, on) => {
+  test(`a needs row waiting 30 min or more shows its time in red, with no ring (${surface})`, async ($, on) => {
     boot(on, { ...snapshot, sessions: snapshot.sessions.map(s => s.id === 'push-fix' ? { ...s, since: NOW - 45 * MIN } : s) })
     const ui: any = await $.ui.mount(pane(surface, 'dock'))
     expect((await ui.find({ type: 'Text', text: '45 min' }))?.props.color).toBe('error')
-    if (surface === 'desktop') {
-      const ring = (await svgsAlt(ui, 'Waiting 45 min'))[0]
-      expect(String(ring?.props.source)).toContain('#dc2626')
-      // The ring matches the row icon's 14 px, so it doesn't outweigh the row.
-      expect([ring?.props.width, ring?.props.height]).toEqual([14, 14])
-    }
+    expect(await svgsAlt(ui, 'Waiting')).toEqual([])
     await ui.unmount()
   })
 

@@ -1,9 +1,9 @@
-import { ageLabel, dueLabel, ringFill, truncate, waitingText, waitTone } from '../core/format'
+import { ageLabel, dueLabel, truncate, waitingText, waitTone } from '../core/format'
 import { groupSessions, projectFor, sortRows } from '../core/group'
 import { surfaceLabel, type Prefs } from '../core/prefs'
 import type { BoardSession, Column, Snapshot } from '../core/types'
 import { localDay, monthGrid, shiftMonth } from '../core/themes'
-import { dotSvg, folderSvg, ringSvg, surfaceSvg, TONE_HEX } from './icons'
+import { dotSvg, folderSvg, surfaceSvg, TONE_HEX } from './icons'
 
 /** How far a desktop draws a plain Button's text in from its edge, in cells: its native button's padding. */
 export const BUTTON_INSET = 0.5
@@ -23,8 +23,6 @@ const NEUTRAL_TILE = { hex: '#8a8a8a' }
 /** The dot and icon cells; each is followed by a one-column gap. */
 const DOT_WIDTH = 1
 const ICON_WIDTH = 2
-/** The ring needs this many columns of dock; narrower, the gauge keeps its number alone. */
-const RING_MIN_COLS = 40
 
 export type SnoozeFor = '30m' | '2h' | 'change'
 
@@ -183,18 +181,12 @@ function folderLabel(c: ViewCtx, s: BoardSession, project: string) {
   )
 }
 
-/** The wait gauge: a ring filling toward 60 min over the wait in the same colour; on the terminal or a narrow dock, the number alone. */
-function gauge(c: ViewCtx, s: BoardSession, cols: number) {
-  const { Box, Text, Svg } = c.E
-  const tone = waitTone(s.since, c.now)
-  const age = ageLabel(s.since, c.now, s.column)
+/** The wait at the right of a Needs you row: amber, red from 30 min. */
+function gauge(c: ViewCtx, s: BoardSession) {
+  const { Box, Text } = c.E
   return (
-    <Box flexDirection="column" flexShrink={0} alignItems="center">
-      {hasSvg(c) && cols >= RING_MIN_COLS && (
-        <Svg source={ringSvg(ringFill(s.since, c.now), TONE_HEX[tone])} width={14} height={14}
-          alt={`Waiting ${age}`} />
-      )}
-      <Text color={tone}>{age}</Text>
+    <Box flexShrink={0}>
+      <Text color={waitTone(s.since, c.now)}>{ageLabel(s.since, c.now, s.column)}</Text>
     </Box>
   )
 }
@@ -287,7 +279,7 @@ function hoverPickers(c: ViewCtx, s: BoardSession, isSnoozable: boolean, isTypin
 
 /**
  * One session, Mail-style: dot, icon, then the text column (name and, where there is no gauge, the age; the question,
- * first prompt or wrap-up; folder, where it runs on the terminal, deadline), then the wait gauge on Needs you.
+ * first prompt or wrap-up; folder, where it runs on the terminal, deadline), then the wait time on Needs you.
  */
 export function row(c: ViewCtx, s: BoardSession, cols: number, o: RowOpts = {}) {
   const { Box, Text, Button } = c.E
@@ -345,7 +337,7 @@ export function row(c: ViewCtx, s: BoardSession, cols: number, o: RowOpts = {}) 
           </Box>
         )}
       </Box>
-      {isGauged && gauge(c, s, cols)}
+      {isGauged && gauge(c, s)}
     </Box>
   )
 }

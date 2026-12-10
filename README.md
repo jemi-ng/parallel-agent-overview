@@ -34,7 +34,7 @@ In the desktop app, where `/plugin` doesn't run: click **+** next to the prompt 
 ## Use it
 
 - **The widget.** Each new chat opens a small Agent inbox widget with a dot, the count and the longest wait, like `2 need you, longest 25 min` (or `3 working` when nothing waits). Click it to open the inbox. Turn this off with **Open in every chat** in settings.
-- **Rows.** Each row has an amber dot when it needs you, an icon for where the session runs, a bold name, and a ring with a wait gauge like `25 min`: amber under 30 min, red from 30. Ages read `25 min`, `2 h`, `3 d`; Done adds `ago`.
+- **Rows.** Each row has an amber dot when it needs you, an icon for where the session runs, a bold name, and how long it has waited at the right, like `25 min`: amber under 30 min, red from 30. Ages read `25 min`, `2 h`, `3 d`; Done adds `ago`.
 - **`/inbox`** opens the inbox beside the chat. It opens on the Needs you tab if anything is waiting, else on Working.
 - **`/inbox board`** opens the board: the same sessions in three columns across the whole window. The expand button in the inbox's title bar does the same.
 - **The status line** shows `N need you` while anything is waiting.

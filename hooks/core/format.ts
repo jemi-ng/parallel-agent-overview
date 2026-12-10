@@ -25,11 +25,6 @@ export function waitTone(since: number, now: number): 'warning' | 'error' {
   return minutesSince(since, now) < 30 ? 'warning' : 'error'
 }
 
-/** How full the wait ring is: minutes / 60, from 0 to 1. */
-export function ringFill(since: number, now: number): number {
-  return Math.min(1, minutesSince(since, now) / 60)
-}
-
 export function dueLabel(due: string | undefined, now: number): { text: string; isSoon: boolean } | null {
   const m = due && /^(\d{4})-(\d{2})-(\d{2})$/.exec(due)
   if (!m) return null

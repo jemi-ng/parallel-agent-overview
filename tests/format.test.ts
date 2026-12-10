@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { ageLabel, dueLabel, ringFill, waitTone, stateLabel, truncate, waitingText } from '../hooks/core/format'
+import { ageLabel, dueLabel, waitTone, stateLabel, truncate, waitingText } from '../hooks/core/format'
 import type { BoardSession } from '../hooks/core/types'
 
 const MIN = 60_000
@@ -73,11 +73,7 @@ test('ageLabel units', () => {
   expect(ageLabel(now - 50 * 60 * MIN, now, 'done')).toBe('2 d ago')
 })
 
-test('waitTone and ringFill at the edges', () => {
+test('waitTone at the edges', () => {
   expect(waitTone(now - 29 * MIN, now)).toBe('warning')
   expect(waitTone(now - 30 * MIN, now)).toBe('error')
-  expect(ringFill(now - 30 * MIN, now)).toBe(0.5)
-  expect(ringFill(now - 60 * MIN, now)).toBe(1)
-  expect(ringFill(now - 90 * MIN, now)).toBe(1)
-  expect(ringFill(now, now)).toBe(0)
 })
