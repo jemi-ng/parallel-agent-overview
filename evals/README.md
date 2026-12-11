@@ -47,7 +47,7 @@ The last line is **PASS** when section accuracy *with the example rules* is at l
 
 ## Results
 
-Three runs on 2026-12-09 with Claude Code 2.1.335 and Haiku, run headlessly with `claude -p "/inbox eval"`.
+Three runs on 2026-12-09 with Claude Code 2.1.335 and Haiku, each run by typing `/inbox eval` in a chat in the Claude desktop app.
 
 | Run | Section accuracy, no rules | Section accuracy, example rules | Deadline accuracy (both) | Result |
 |---|---|---|---|---|
